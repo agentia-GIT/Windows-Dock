@@ -855,12 +855,13 @@ static void RecalcGeometry() {
     L = std::min(std::max(L, 320.0f * S), monLen);
     float labelArea = g.vertical ? (12 + 240) * S : (12 + 32) * S;
     float T = g.edgeGap + g.padBottom + sMax * 1.55f + g.padTop + labelArea;
-    // panneau heure/date : proportionnel à la taille du dock (longueur de la barre au repos)
-    g.ck = std::min(2.2f, std::max(0.8f, (g.base.total + 2 * g.padSide) / (520.0f * S)));
+    // panneau heure/date : sa hauteur (dock vertical) / largeur (dock horizontal) = distance du haut du rond « déplacer »
+    // au bas du rond « horloge », soit toute la longueur du dock
     {
-        float room = (g.vertical ? (monThick - g.edgeGap - g.barH - 14 * S) / (kClockW * S) : (monThick - g.edgeGap - g.barH - 14 * S) / (kClockH * S));
-        float along = L / ((g.vertical ? kClockH : kClockW) * S);
-        g.ck = std::max(0.6f, std::min(g.ck, std::min(room, along)));
+        float span = L - 2 * 24 * S;
+        float ck = span / ((g.vertical ? kClockH : kClockW) * S);
+        float room = (monThick - g.edgeGap - g.barH - 14 * S) / ((g.vertical ? kClockW : kClockH) * S);
+        g.ck = std::max(0.6f, std::min(ck, room));
     }
     T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S * g.ck);  // place du panneau horloge
     T = std::min(T, monThick);
@@ -1260,7 +1261,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.2");
+    IniPut(kSecMain, L"Version", L"2.4.3");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
