@@ -841,7 +841,7 @@ static void RecalcGeometry() {
     g.edgeGap = 10 * S;
     // place réservée aux deux ronds (déplacement, horloge) aux extrémités du dock
     const float hd0 = 0.78f * ((float)A.set.iconMin * S + g.padTop + g.padBottom);
-    g.margin = 24 * S + hd0 + 10 * S;
+    g.margin = 24 * S + hd0 + 10 * S + (g.vertical ? 0.5f * hd0 : hd0) + 14 * S;  // + régulateur de taille (+ / −) au-dessus du rond déplacer
     float s0 = (float)A.set.iconMin * S;
     float sMax = std::max((float)A.set.iconMax * S, s0);
     std::vector<bool> sep = SepVec();
@@ -921,12 +921,28 @@ static void HandleCenter(int which, float& uc, float& vc) {
     float u0 = A.realStart - G.padSide, u1 = A.realStart + A.real.total + G.padSide;
     if (A.items.empty()) { u0 = G.L * 0.5f - 45 * G.S; u1 = G.L * 0.5f + 45 * G.S; }
     const float r = G.hd * 0.5f;
-    uc = which == 0 ? u0 - 10 * G.S - r : u1 + 10 * G.S + r;
+    if (which == 2) {  // régulateur de taille : au-delà du rond déplacer
+        const float ext = G.vertical ? 0.5f * G.hd : G.hd;
+        uc = u0 - 10 * G.S - G.hd - 6 * G.S - ext * 0.5f;
+    } else
+        uc = which == 0 ? u0 - 10 * G.S - r : u1 + 10 * G.S + r;
     vc = G.edgeGap + G.barH * 0.5f;
+}
+// Régulateur de taille des icônes (au repos) : pastille « − | + » en coordonnées écran
+static RectF PillRect(float vs) {
+    float uc, vc;
+    HandleCenter(2, uc, vc);
+    RectF c = MapRect(uc, uc, vc + vs, vc + vs);
+    const float w = A.g.hd, h = 0.5f * A.g.hd;
+    return RectF(c.X - w * 0.5f, c.Y - h * 0.5f, w, h);
 }
 // Rond sous le point (coordonnées client) ? -1 si aucun
 static int HandleHit(int x, int y) {
     if (A.hndA < 0.3f || A.hide >= 0.5f) return -1;
+    {
+        RectF pr = PillRect(0);
+        if (pr.Contains((float)x, (float)y)) return (float)x < pr.X + pr.Width * 0.5f ? 2 : 3;  // 2 = moins, 3 = plus
+    }
     float u, v;
     ToUV((float)x, (float)y, u, v);
     for (int w = 0; w < 2; ++w) {
@@ -1041,6 +1057,35 @@ static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, c
     }
 }
 
+static void DrawSizePill(Graphics& g, const Theme& th, float op, float a, float vs) {
+    const float S = A.g.S;
+    RectF pr = PillRect(vs);
+    GraphicsPath path;
+    RRPath(path, pr, pr.Height * 0.5f);
+    SolidBrush sh(Color((BYTE)(55 * a * op), 0, 0, 0));
+    g.TranslateTransform(0, 2 * S);
+    g.FillPath(&sh, &path);
+    g.ResetTransform();
+    LinearGradientBrush gb(RectF(pr.X, pr.Y - 1, pr.Width, pr.Height + 2), WithAlpha(th.barTop, op * a), WithAlpha(th.barBot, op * a),
+                           LinearGradientModeVertical);
+    g.FillPath(&gb, &path);
+    LinearGradientBrush eb(RectF(pr.X, pr.Y - 1, pr.Width, pr.Height + 2), WithAlpha(th.border1, a), WithAlpha(th.border2, a),
+                           LinearGradientModeVertical);
+    Pen pe(&eb, std::max(0.5f, th.borderW) * S);
+    g.DrawPath(&pe, &path);
+    Color ic = WithAlpha(th.labelFg, a);
+    Pen pen(ic, 1.8f * S);
+    pen.SetStartCap(LineCapRound);
+    pen.SetEndCap(LineCapRound);
+    const float cy = pr.Y + pr.Height * 0.5f, k = pr.Height * 0.2f, mx = pr.X + pr.Width * 0.5f;
+    const float cm = pr.X + pr.Width * 0.25f, cp = pr.X + pr.Width * 0.75f;
+    g.DrawLine(&pen, cm - k, cy, cm + k, cy);                 // −
+    g.DrawLine(&pen, cp - k, cy, cp + k, cy);                 // +
+    g.DrawLine(&pen, cp, cy - k, cp, cy + k);
+    Pen sep(WithAlpha(th.border1, a * 0.7f), 1.0f * S);
+    g.DrawLine(&sep, mx, pr.Y + pr.Height * 0.22f, mx, pr.Y + pr.Height * 0.78f);
+}
+
 static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     const Geo& G = A.g;
     const float S = G.S, r = G.hd * 0.5f;
@@ -1048,6 +1093,7 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     if (vis < 0.01f) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
+    DrawSizePill(g, th, op, vis, vs);
     for (int w = 0; w < 2; ++w) {
         if (w == 0 && A.set.lockDock) continue;
         if (w == 1 && !A.set.clockOn) continue;
@@ -1299,7 +1345,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.4");
+    IniPut(kSecMain, L"Version", L"2.4.5");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1865,7 +1911,7 @@ static void Tick() {
         float uA = A.realStart - G.padSide - 6 * G.S, uB = A.realStart + A.real.total + G.padSide + 6 * G.S;
         if (A.hide < 0.5f) {
             float topV = G.edgeGap + std::max(G.barH, G.padBottom + MaxSize() + G.padTop) + 4 * G.S;
-            const float hz = G.hd + 16 * G.S;  // la zone de survol inclut les deux ronds
+            const float hz = G.hd + 16 * G.S + (G.vertical ? 0.5f * G.hd : G.hd) + 8 * G.S;  // la zone de survol inclut les ronds et le régulateur
             hot = inWin && cu >= uA - hz && cu <= uB + hz && cv >= -2 && cv <= topV;
         } else if (AutoHideOn()) {
             float mid = G.L * 0.5f;
@@ -2135,6 +2181,15 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
             int hh = HandleHit(x, y);
             if (hh == 1) { A.pressIdx = -1; return 0; }  // rond de l'horloge : rien à faire au clic
+            if (hh == 2 || hh == 3) {  // régulateur : taille des icônes au repos − / +
+                A.pressIdx = -1;
+                Settings& st = A.set;
+                st.iconMin = std::min(128, std::max(24, st.iconMin + (hh == 3 ? 4 : -4)));
+                if (st.iconMax < st.iconMin) st.iconMax = st.iconMin;
+                RecalcGeometry();
+                SaveSettings();
+                return 0;
+            }
             if (!A.set.lockDock && (hh == 0 || alt)) {  // déplacer le dock : rond à quatre flèches ou Alt+glisser
                 A.pressIdx = -1;
                 A.moving = true;
@@ -2215,8 +2270,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             POINT cp;
             GetCursorPos(&cp);
             ScreenToClient(h, &cp);
-            if (A.moving || HandleHit(cp.x, cp.y) == 0) {
+            int hc = A.moving ? 0 : HandleHit(cp.x, cp.y);
+            if (hc == 0) {
                 SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                return TRUE;
+            }
+            if (hc == 2 || hc == 3) {
+                SetCursor(LoadCursorW(nullptr, IDC_HAND));
                 return TRUE;
             }
             break;
