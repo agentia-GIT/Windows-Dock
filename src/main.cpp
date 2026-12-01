@@ -124,6 +124,12 @@ struct Settings {
     int clkFormat = 0;          // 0 système, 1 24 h, 2 12 h
     int clkDateFmt = 0;         // 0 long, 1 abrégé, 2 numérique
     int clkColor = 0;           // 0 blanc, 1 accent du thème, 2 texte du thème, 3 noir
+    bool clkHideTray = false;   // masquer l'horloge de la barre des tâches Windows
+    int clkHoldMode = 0;        // 0 au survol seulement, 1 maintenu N après le survol, 2 permanent
+    int clkHoldVal = 1;         // 1..60
+    int clkHoldUnit = 1;        // 0 secondes, 1 minutes
+    bool clkHourly = false;     // apparition automatique à chaque heure pile
+    int clkHourlySec = 5;       // durée de cette apparition (secondes)
 };
 
 static std::wstring g_ini;
@@ -706,7 +712,8 @@ struct App {
     // dynamique
     float hoverW = 0, hide = 1.0f, idleT = 0, labelA = 0, realStart = 0;
     float hndA = 0, clockA = 0;  // apparition des ronds / de l'heure au survol
-    int lastMin = -1, lastSec = -1;
+    int lastMin = -1, lastSec = -1, lastFlashHour = -1;
+    float holdT = 0, flashT = 0;  // maintien après survol / apparition horaire (secondes restantes)
     bool hotPrev = false, forceHidden = false, menuOpen = false, dirty = true;
     dm::Layout real;
     int hoverIdx = -1, labelIdx = -1;
@@ -909,6 +916,50 @@ static void RecalcGeometry() {
     A.dirty = true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Horloge de la barre des tâches Windows : masquer / afficher
+//  - stratégie « Supprimer l'horloge de la zone de notification » (HKCU, effet complet après redémarrage de l'Explorateur)
+//  - masquage immédiat de la fenêtre d'horloge quand elle existe (Windows 10 / Windows 11 selon la version)
+// ---------------------------------------------------------------------------------------------
+static void ApplyTrayClock(bool hide) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
+        if (hide) {
+            DWORD one = 1;
+            RegSetValueExW(k, L"HideClock", 0, REG_DWORD, (const BYTE*)&one, sizeof(one));
+        } else
+            RegDeleteValueW(k, L"HideClock");
+        RegCloseKey(k);
+    }
+    for (const wchar_t* cls : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"}) {
+        HWND tray = nullptr;
+        while ((tray = FindWindowExW(nullptr, tray, cls, nullptr)) != nullptr) {
+            HWND notify = FindWindowExW(tray, nullptr, L"TrayNotifyWnd", nullptr);
+            HWND clk = FindWindowExW(notify ? notify : tray, nullptr, L"TrayClockWClass", nullptr);
+            if (clk) ShowWindow(clk, hide ? SW_HIDE : SW_SHOWNA);
+        }
+    }
+    DWORD_PTR res = 0;
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings", SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 150, &res);
+}
+// Redémarre l'Explorateur Windows (applique la stratégie à coup sûr)
+static void RestartExplorer() {
+    wchar_t cmd[] = L"taskkill.exe /F /IM explorer.exe";
+    STARTUPINFOW si = {sizeof(si)};
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    if (CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    Sleep(600);
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
+}
+static UINT g_msgTaskbar = 0;  // « TaskbarCreated » : l'Explorateur a (re)démarré
+
 static Color WithAlpha(const Color& c, float k) {
     return Color((BYTE)dm::clampf(c.GetA() * k, 0, 255), c.GetR(), c.GetG(), c.GetB());
 }
@@ -1090,9 +1141,11 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     const Geo& G = A.g;
     const float S = G.S, r = G.hd * 0.5f;
     const float vis = A.hndA * (1.0f - A.hide);
-    if (vis < 0.01f) return;
+    const float pa = (A.set.clockOn ? A.clockA : 0.0f) * (1.0f - A.hide);  // le panneau peut rester sans survol
+    if (vis < 0.01f && pa < 0.01f) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
+    if (vis < 0.01f) { DrawClockPanel(g, 0, 0, 0, pa, st); return; }
     DrawSizePill(g, th, op, vis, vs);
     for (int w = 0; w < 2; ++w) {
         if (w == 0 && A.set.lockDock) continue;
@@ -1145,8 +1198,8 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
                 g.DrawLine(&pen, cx, cy, cx + std::sin(am) * rr * 0.80f, cy - std::cos(am) * rr * 0.80f);
             }
         }
-        if (w == 1) DrawClockPanel(g, cx, cy, r, vis * A.clockA, st);
     }
+    DrawClockPanel(g, 0, 0, 0, pa, st);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1345,7 +1398,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.5");
+    IniPut(kSecMain, L"Version", L"2.4.6");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1375,6 +1428,12 @@ static void SaveSettings() {
     IniPutInt(kSecMain, L"ClockFormat", s.clkFormat);
     IniPutInt(kSecMain, L"ClockDateFormat", s.clkDateFmt);
     IniPutInt(kSecMain, L"ClockColor", s.clkColor);
+    IniPutInt(kSecMain, L"HideTaskbarClock", s.clkHideTray);
+    IniPutInt(kSecMain, L"ClockHoldMode", s.clkHoldMode);
+    IniPutInt(kSecMain, L"ClockHoldValue", s.clkHoldVal);
+    IniPutInt(kSecMain, L"ClockHoldUnit", s.clkHoldUnit);
+    IniPutInt(kSecMain, L"ClockHourly", s.clkHourly);
+    IniPutInt(kSecMain, L"ClockHourlySeconds", s.clkHourlySec);
     IniPut(kSecMain, L"Theme", s.theme);
     IniPut(kSecMain, L"HotKey-Toggle", s.hotkey);
     IniPut(kSecMain, L"FontName", s.fontName);
@@ -1445,6 +1504,12 @@ static void LoadSettings() {
     s.clkFormat = std::min(std::max(IniInt(kSecMain, L"ClockFormat", 0), 0), 2);
     s.clkDateFmt = std::min(std::max(IniInt(kSecMain, L"ClockDateFormat", 0), 0), 2);
     s.clkColor = std::min(std::max(IniInt(kSecMain, L"ClockColor", 0), 0), 3);
+    s.clkHideTray = IniInt(kSecMain, L"HideTaskbarClock", 0) != 0;
+    s.clkHoldMode = std::min(std::max(IniInt(kSecMain, L"ClockHoldMode", 0), 0), 2);
+    s.clkHoldVal = std::min(std::max(IniInt(kSecMain, L"ClockHoldValue", 1), 1), 60);
+    s.clkHoldUnit = std::min(std::max(IniInt(kSecMain, L"ClockHoldUnit", 1), 0), 1);
+    s.clkHourly = IniInt(kSecMain, L"ClockHourly", 0) != 0;
+    s.clkHourlySec = std::min(std::max(IniInt(kSecMain, L"ClockHourlySeconds", 5), 2), 30);
     s.theme = IniGet(kSecMain, L"Theme", L"Dark");
     s.hotkey = IniGet(kSecMain, L"HotKey-Toggle", L"Control+Alt+R");
     s.fontName = IniGet(kSecMain, L"FontName", L"Segoe UI");
@@ -1930,7 +1995,21 @@ static void Tick() {
         }
         float o1 = A.hndA, o2 = A.clockA;
         A.hndA = dm::clampf(A.hndA + ((hot && A.hide < 0.5f) ? 1.0f : -1.0f) * dt * 8.0f, 0.0f, 1.0f);
-        A.clockA = dm::clampf(A.clockA + (onClock ? 1.0f : -1.0f) * dt * 10.0f, 0.0f, 1.0f);
+        {   // l'heure reste affichée : survol, N secondes / minutes après le survol, en permanence, ou chaque heure pile
+            const Settings& cs = A.set;
+            SYSTEMTIME l2;
+            GetLocalTime(&l2);
+            if (cs.clkHourly && l2.wMinute == 0 && l2.wSecond < 30 && l2.wHour != A.lastFlashHour) {
+                A.lastFlashHour = l2.wHour;
+                A.flashT = (float)cs.clkHourlySec;
+            }
+            if (A.flashT > 0) A.flashT -= dt;
+            if (onClock) A.holdT = (float)cs.clkHoldVal * (cs.clkHoldUnit ? 60.0f : 1.0f);
+            else if (A.holdT > 0) A.holdT -= dt;
+            bool want = onClock || A.flashT > 0 || cs.clkHoldMode == 2 || (cs.clkHoldMode == 1 && A.holdT > 0);
+            if (!cs.clockOn) want = false;
+            A.clockA = dm::clampf(A.clockA + (want ? 1.0f : -1.0f) * dt * 10.0f, 0.0f, 1.0f);
+        }
         moved += std::fabs(A.hndA - o1) + std::fabs(A.clockA - o2);
         SYSTEMTIME lt;
         GetLocalTime(&lt);
@@ -1951,7 +2030,7 @@ static void Tick() {
     if (hot) A.idleT = 0; else A.idleT += dt;
 
     // --- Masquage automatique ---
-    bool wantHidden = A.forceHidden || (AutoHideOn() && !hot && !A.menuOpen && !A.dragging && !A.moving && !A.dropActive &&
+    bool wantHidden = A.forceHidden || (AutoHideOn() && !hot && !A.menuOpen && !A.dragging && !A.moving && !A.dropActive && A.flashT <= 0 &&
                                         A.idleT * 1000.0f >= (float)A.set.autoHideDelay);
     {
         float old = A.hide;
@@ -2167,6 +2246,10 @@ struct DockDropTarget : IDropTarget {
 static DockDropTarget g_drop;
 
 static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_msgTaskbar && msg == g_msgTaskbar) {
+        if (A.set.clkHideTray) ApplyTrayClock(true);
+        return 0;
+    }
     switch (msg) {
         case WM_TIMER:
             if (wp == 1) Tick();
@@ -2399,6 +2482,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     ApplyMenuTheme();
     RecalcGeometry();
     RegisterToggleHotkey();
+    g_msgTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
+    if (A.set.clkHideTray) ApplyTrayClock(true);
     if (!PathFileExistsW((ExeDir() + L"\\Settings.ini").c_str()) || IniInt(kSecIcons, L"count", -1) < 0) SaveSettings();
     RefreshRunning();
     RefreshBin();
