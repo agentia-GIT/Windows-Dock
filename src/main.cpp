@@ -669,7 +669,7 @@ static void LoadItemImages(Item& it) {
 // ---------------------------------------------------------------------------------------------
 struct Geo {
     float S = 1, s0 = 44, sMax = 80, gap = 7, sepW = 12, padSide = 14, padTop = 9, padBottom = 14;
-    float edgeGap = 10, barH = 70, hideDist = 100, margin = 24;
+    float edgeGap = 10, barH = 70, hideDist = 100, margin = 24, hd = 52;  // hd : diamètre des ronds déplacer / horloge
     int W = 600, H = 200, X = 0, Y = 0;
     bool vertical = false;
     float L = 600;  // longueur de la fenêtre le long de l'axe du dock
@@ -697,6 +697,8 @@ struct App {
     ImageAttributes* ia = nullptr;
     // dynamique
     float hoverW = 0, hide = 1.0f, idleT = 0, labelA = 0, realStart = 0;
+    float hndA = 0, clockA = 0;  // apparition des ronds / de l'heure au survol
+    int lastMin = -1;
     bool hotPrev = false, forceHidden = false, menuOpen = false, dirty = true;
     dm::Layout real;
     int hoverIdx = -1, labelIdx = -1;
@@ -826,7 +828,10 @@ static void RecalcGeometry() {
     float monThick = (float)(g.vertical ? (g.mon.right - g.mon.left) : (g.mon.bottom - g.mon.top));
 
     g.gap = 7 * S; g.sepW = 12 * S; g.padSide = 14 * S; g.padTop = 9 * S; g.padBottom = 14 * S;
-    g.edgeGap = 10 * S; g.margin = 24 * S;
+    g.edgeGap = 10 * S;
+    // place réservée aux deux ronds (déplacement, horloge) aux extrémités du dock
+    const float hd0 = 0.78f * ((float)A.set.iconMin * S + g.padTop + g.padBottom);
+    g.margin = 24 * S + hd0 + 10 * S;
     float s0 = (float)A.set.iconMin * S;
     float sMax = std::max((float)A.set.iconMax * S, s0);
     std::vector<bool> sep = SepVec();
@@ -840,6 +845,7 @@ static void RecalcGeometry() {
     g.s0 = s0; g.sMax = sMax;
     g.base = dm::makeBase(sep, s0, g.sepW, g.gap);
     g.barH = s0 + g.padTop + g.padBottom;
+    g.hd = std::min(hd0, 0.82f * g.barH);
     int nIcons = 0;
     for (bool b : sep) if (!b) ++nIcons;
     float extra = (float)std::min(nIcons, 2 * A.set.zoomWidth + 1) * (sMax - s0);
@@ -885,6 +891,117 @@ static void RecalcGeometry() {
     A.dirty = true;
 }
 
+static Color WithAlpha(const Color& c, float k) {
+    return Color((BYTE)dm::clampf(c.GetA() * k, 0, 255), c.GetR(), c.GetG(), c.GetB());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ronds aux extrémités du dock : 0 = déplacer (haut / gauche), 1 = date et heure (bas / droite)
+// ---------------------------------------------------------------------------------------------
+static void HandleCenter(int which, float& uc, float& vc) {
+    const Geo& G = A.g;
+    float u0 = A.realStart - G.padSide, u1 = A.realStart + A.real.total + G.padSide;
+    if (A.items.empty()) { u0 = G.L * 0.5f - 45 * G.S; u1 = G.L * 0.5f + 45 * G.S; }
+    const float r = G.hd * 0.5f;
+    uc = which == 0 ? u0 - 10 * G.S - r : u1 + 10 * G.S + r;
+    vc = G.edgeGap + G.barH * 0.5f;
+}
+// Rond sous le point (coordonnées client) ? -1 si aucun
+static int HandleHit(int x, int y) {
+    if (A.hndA < 0.3f || A.hide >= 0.5f) return -1;
+    float u, v;
+    ToUV((float)x, (float)y, u, v);
+    for (int w = 0; w < 2; ++w) {
+        if (w == 0 && A.set.lockDock) continue;
+        float uc, vc;
+        HandleCenter(w, uc, vc);
+        if (std::hypot(u - uc, v - vc) <= A.g.hd * 0.5f + 2 * A.g.S) return w;
+    }
+    return -1;
+}
+
+static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
+    const Geo& G = A.g;
+    const float S = G.S, r = G.hd * 0.5f;
+    const float vis = A.hndA * (1.0f - A.hide);
+    if (vis < 0.01f) return;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    for (int w = 0; w < 2; ++w) {
+        if (w == 0 && A.set.lockDock) continue;
+        float uc, vc;
+        HandleCenter(w, uc, vc);
+        vc += vs;
+        RectF cr = MapRect(uc - r, uc + r, vc - r, vc + r);
+        const float cx = cr.X + cr.Width * 0.5f, cy = cr.Y + cr.Height * 0.5f;
+        const float a = vis * (w == 1 ? 1.0f - A.clockA : 1.0f);  // le rond de l'horloge s'efface pour laisser l'heure seule
+        if (a > 0.01f) {
+            SolidBrush sh(Color((BYTE)(55 * a * op), 0, 0, 0));
+            g.FillEllipse(&sh, RectF(cr.X, cr.Y + 2 * S, cr.Width, cr.Height));
+            LinearGradientBrush gb(RectF(cr.X, cr.Y - 1, cr.Width, cr.Height + 2), WithAlpha(th.barTop, op * a),
+                                   WithAlpha(th.barBot, op * a), LinearGradientModeVertical);
+            g.FillEllipse(&gb, cr);
+            LinearGradientBrush eb(RectF(cr.X, cr.Y - 1, cr.Width, cr.Height + 2), WithAlpha(th.border1, a), WithAlpha(th.border2, a),
+                                   LinearGradientModeVertical);
+            Pen pe(&eb, std::max(0.5f, th.borderW) * S);
+            g.DrawEllipse(&pe, cr);
+            Color ic = WithAlpha(th.labelFg, a);
+            Pen pen(ic, 1.7f * S);
+            pen.SetStartCap(LineCapRound);
+            pen.SetEndCap(LineCapRound);
+            if (w == 0) {  // croix à quatre flèches
+                const float k = r * 0.56f, h = r * 0.22f;
+                g.DrawLine(&pen, cx - k, cy, cx + k, cy);
+                g.DrawLine(&pen, cx, cy - k, cx, cy + k);
+                SolidBrush ib(ic);
+                const float dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (auto& d : dirs) {
+                    PointF tip(cx + d[0] * k, cy + d[1] * k);
+                    PointF bs(tip.X - d[0] * h * 1.3f, tip.Y - d[1] * h * 1.3f);
+                    PointF pts[3] = {tip, PointF(bs.X - d[1] * h, bs.Y + d[0] * h), PointF(bs.X + d[1] * h, bs.Y - d[0] * h)};
+                    g.FillPolygon(&ib, pts, 3);
+                }
+            } else {  // horloge analogique à l'heure réelle
+                const float rr = r * 0.58f;
+                g.DrawEllipse(&pen, cx - rr, cy - rr, 2 * rr, 2 * rr);
+                for (int t = 0; t < 4; ++t) {
+                    float an = t * 1.5707963f;
+                    g.DrawLine(&pen, cx + std::sin(an) * rr * 0.80f, cy - std::cos(an) * rr * 0.80f, cx + std::sin(an) * rr * 0.95f,
+                               cy - std::cos(an) * rr * 0.95f);
+                }
+                float am = st.wMinute * 6.0f * 0.0174533f, ah = ((st.wHour % 12) + st.wMinute / 60.0f) * 30.0f * 0.0174533f;
+                Pen hp(ic, 2.2f * S);
+                hp.SetStartCap(LineCapRound);
+                hp.SetEndCap(LineCapRound);
+                g.DrawLine(&hp, cx, cy, cx + std::sin(ah) * rr * 0.5f, cy - std::cos(ah) * rr * 0.5f);
+                g.DrawLine(&pen, cx, cy, cx + std::sin(am) * rr * 0.80f, cy - std::cos(am) * rr * 0.80f);
+            }
+        }
+        if (w == 1) {
+            // Heure puis date dessous, sans cadre ni fond : texte seul, légèrement ombré
+            const float ta = vis * A.clockA;
+            if (ta > 0.01f) {
+                wchar_t tb[48] = {}, db[64] = {};
+                GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, tb, 48);
+                GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"ddd d MMM", db, 64);
+                FontFamily ff(A.set.fontName.c_str());
+                Font fT(&ff, G.hd * 0.40f, FontStyleBold, UnitPixel), fD(&ff, G.hd * 0.22f, FontStyleRegular, UnitPixel);
+                StringFormat sf;
+                sf.SetAlignment(StringAlignmentCenter);
+                sf.SetLineAlignment(StringAlignmentCenter);
+                sf.SetFormatFlags(StringFormatFlagsNoWrap);
+                RectF tr(cx - 80 * S, cy - G.hd * 0.42f, 160 * S, G.hd * 0.44f), dr(cx - 80 * S, cy + G.hd * 0.02f, 160 * S, G.hd * 0.34f);
+                for (int pass = 0; pass < 2; ++pass) {
+                    float o = pass == 0 ? 1.3f * S : 0.0f;
+                    SolidBrush br(pass == 0 ? Color((BYTE)(170 * ta), 0, 0, 0) : Color((BYTE)(255 * ta), 255, 255, 255));
+                    g.DrawString(tb, -1, &fT, RectF(tr.X + o, tr.Y + o, tr.Width, tr.Height), &sf, &br);
+                    g.DrawString(db, -1, &fD, RectF(dr.X + o, dr.Y + o, dr.Width, dr.Height), &sf, &br);
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rendu
 // ---------------------------------------------------------------------------------------------
@@ -894,9 +1011,6 @@ static Bitmap* PickLevel(const std::vector<Bitmap*>& lv, float px) {
     return lv.empty() ? nullptr : lv.front();
 }
 
-static Color WithAlpha(const Color& c, float k) {
-    return Color((BYTE)dm::clampf(c.GetA() * k, 0, 255), c.GetR(), c.GetG(), c.GetB());
-}
 
 static void Present() {
     if (!A.hwnd || !A.mem) return;
@@ -1009,6 +1123,8 @@ static void Render() {
         }
     }
 
+    DrawHandles(g, th, op, vs);
+
     // Marqueur d'insertion (glisser-déposer de raccourcis)
     if (A.dropActive && A.dropAt >= 0 && A.real.left.size() == A.items.size()) {
         size_t n = A.items.size();
@@ -1082,7 +1198,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.3.2");
+    IniPut(kSecMain, L"Version", L"2.4.0");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1461,7 +1577,7 @@ static void ShowMenu(int hitIdx) {
     AppendMenuW(pos, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(pos, MF_STRING | (A.set.free ? MF_CHECKED : 0), ID_FREE, T(L"Libre (flottant sur le bureau)", L"Free (floating on desktop)"));
     AppendMenuW(pos, MF_STRING | (A.set.lockDock ? MF_CHECKED : 0), ID_LOCKDOCK, T(L"Verrouiller la position", L"Lock position"));
-    AppendMenuW(pos, MF_STRING | MF_GRAYED, 0, T(L"Glisser le fond de la barre pour déplacer", L"Drag the bar background to move"));
+    AppendMenuW(pos, MF_STRING | MF_GRAYED, 0, T(L"Déplacer : saisir le rond à 4 flèches du dock", L"Move: drag the 4-arrow circle on the dock"));
     for (int i = 0; i < 4; ++i) CheckMenuItem(pos, ID_POS + i, MF_BYCOMMAND | ((!A.set.free && A.set.side == i) ? MF_CHECKED : MF_UNCHECKED));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)pos, T(L"Position à l'écran", L"Screen position"));
 
@@ -1626,7 +1742,8 @@ static void Tick() {
         float uA = A.realStart - G.padSide - 6 * G.S, uB = A.realStart + A.real.total + G.padSide + 6 * G.S;
         if (A.hide < 0.5f) {
             float topV = G.edgeGap + std::max(G.barH, G.padBottom + MaxSize() + G.padTop) + 4 * G.S;
-            hot = inWin && cu >= uA && cu <= uB && cv >= -2 && cv <= topV;
+            const float hz = G.hd + 16 * G.S;  // la zone de survol inclut les deux ronds
+            hot = inWin && cu >= uA - hz && cu <= uB + hz && cv >= -2 && cv <= topV;
         } else if (AutoHideOn()) {
             float mid = G.L * 0.5f;
             hot = inWin && cv <= 2.5f * G.S && std::fabs(cu - mid) <= std::max(vis * 0.5f, 120 * G.S);
@@ -1635,6 +1752,24 @@ static void Tick() {
         if (A.dropActive) hot = true;
     }
     A.hotPrev = hot;
+    {   // ronds déplacer / horloge
+        bool onClock = false;
+        if (hot && A.hide < 0.5f) {
+            float uc, vc;
+            HandleCenter(1, uc, vc);
+            onClock = std::hypot(cu - uc, cv - vc) <= G.hd * 0.6f;
+        }
+        float o1 = A.hndA, o2 = A.clockA;
+        A.hndA = dm::clampf(A.hndA + ((hot && A.hide < 0.5f) ? 1.0f : -1.0f) * dt * 8.0f, 0.0f, 1.0f);
+        A.clockA = dm::clampf(A.clockA + (onClock ? 1.0f : -1.0f) * dt * 10.0f, 0.0f, 1.0f);
+        moved += std::fabs(A.hndA - o1) + std::fabs(A.clockA - o2);
+        SYSTEMTIME lt;
+        GetLocalTime(&lt);
+        if (lt.wMinute != A.lastMin) {
+            A.lastMin = lt.wMinute;
+            if (A.hndA > 0.01f) A.dirty = true;
+        }
+    }
     {
         float old = A.hoverW;
         A.hoverW = dm::clampf(A.hoverW + (hot ? 1.0f : -1.0f) * dt * 9.0f, 0.0f, 1.0f);
@@ -1738,15 +1873,6 @@ static int HitAt(int x, int y) {
     float topV = A.g.edgeGap + std::max(A.g.barH, A.g.padBottom + MaxSize() + A.g.padTop);
     if (v < 0 || v > topV) return -1;
     return dm::hitIndex(A.real, A.g.gap, u - A.realStart);
-}
-
-// Le point (client) est-il sur le fond de la barre (hors icône) ?
-static bool OnBarBackground(int x, int y) {
-    float u, v;
-    ToUV((float)x, (float)y, u, v);
-    float u0 = A.realStart - A.g.padSide, u1 = A.realStart + A.real.total + A.g.padSide;
-    if (A.items.empty()) { u0 = A.g.L * 0.5f - 45 * A.g.S; u1 = A.g.L * 0.5f + 45 * A.g.S; }
-    return u >= u0 && u <= u1 && v >= 0 && v <= A.g.edgeGap + A.g.barH && A.hide < 0.5f;
 }
 
 // Fin du déplacement : ancre le dock au bord le plus proche s'il en est assez près, sinon le laisse flottant.
@@ -1880,9 +2006,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             A.pressPt.x = x; A.pressPt.y = y;
             A.dragging = false;
             bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
-            bool bg = A.pressIdx < 0 ? OnBarBackground(x, y)
-                                     : (A.pressIdx < (int)A.items.size() && A.items[A.pressIdx].sep);
-            if (!A.set.lockDock && (bg || alt)) {  // déplacer le dock : fond de la barre, séparateur ou Alt+glisser
+            int hh = HandleHit(x, y);
+            if (hh == 1) { A.pressIdx = -1; return 0; }  // rond de l'horloge : rien à faire au clic
+            if (!A.set.lockDock && (hh == 0 || alt)) {  // déplacer le dock : rond à quatre flèches ou Alt+glisser
                 A.pressIdx = -1;
                 A.moving = true;
                 GetCursorPos(&A.moveCur);
@@ -1957,6 +2083,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 A.set.openRunning = prev;
             }
             return 0;
+        }
+        case WM_SETCURSOR: {
+            POINT cp;
+            GetCursorPos(&cp);
+            ScreenToClient(h, &cp);
+            if (A.moving || HandleHit(cp.x, cp.y) == 0) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                return TRUE;
+            }
+            break;
         }
         case WM_CAPTURECHANGED:
             if (A.moving && (HWND)lp != h) { A.moving = false; RecalcGeometry(); }

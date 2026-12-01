@@ -5,7 +5,7 @@
 #include <uxtheme.h>
 #include <winhttp.h>
 
-static const wchar_t* kVersionW = L"2.3.2";
+static const wchar_t* kVersionW = L"2.4.0";
 static const wchar_t* kDefaultUpdateUrl = L"https://raw.githubusercontent.com/agentia-GIT/Windows-Dock/main/dist/";
 
 enum {
@@ -1053,9 +1053,9 @@ static void BuildPageBehavior(HWND p) {
     Edt(p, 190, 296, 170, IDC_HOTKEY);
     Btn(p, T(L"Appliquer", L"Apply"), 370, 295, 100, IDC_HKAPPLY);
     Hint(p, T(L"Exemples : Control+Alt+R, Win+F9, Shift+Alt+D", L"Examples: Control+Alt+R, Win+F9, Shift+Alt+D"), 190, 326, 400);
-    Hint(p, T(L"Déplacer le dock : glissez le fond de la barre (ou Alt + glisser). Près d'un bord il s'ancre ; ailleurs il flotte. "
+    Hint(p, T(L"Déplacer le dock : survolez-le et glissez le rond à 4 flèches (ou Alt + glisser). Le rond horloge affiche l'heure et la date. Près d'un bord il s'ancre ; ailleurs il flotte. "
               L"Déposez des raccourcis ou programmes depuis le bureau / l'Explorateur pour les ajouter.",
-              L"Move the dock: drag the bar background (or Alt + drag). Near an edge it snaps; elsewhere it floats. "
+              L"Move the dock: hover it and drag the 4-arrow circle (or Alt + drag). The clock circle shows time and date. Near an edge it snaps; elsewhere it floats. "
               L"Drop shortcuts or programs from the desktop / Explorer to add them."),
          14, 362, 600, 60);
 }
