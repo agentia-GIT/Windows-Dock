@@ -712,7 +712,7 @@ struct App {
     float hoverW = 0, hide = 1.0f, idleT = 0, labelA = 0, realStart = 0;
     float hndA = 0, clockA = 0;  // apparition des ronds / de l'heure au survol
     int lastMin = -1, lastSec = -1, lastFlashHour = -1;
-    float holdT = 0, flashT = 0;  // maintien après survol / apparition horaire (secondes restantes)
+    float holdT = 0, flashT = 0, previewT = 0;  // maintien après survol / apparition horaire (secondes restantes)
     bool hotPrev = false, forceHidden = false, menuOpen = false, dirty = true;
     dm::Layout real;
     int hoverIdx = -1, labelIdx = -1;
@@ -1419,7 +1419,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.8");
+    IniPut(kSecMain, L"Version", L"2.4.9");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -2023,9 +2023,10 @@ static void Tick() {
                 A.flashT = (float)cs.clkHourlySec;
             }
             if (A.flashT > 0) A.flashT -= dt;
+            if (A.previewT > 0) A.previewT -= dt;
             if (onClock) A.holdT = (float)cs.clkHoldVal;
             else if (A.holdT > 0) A.holdT -= dt;
-            bool want = onClock || A.flashT > 0 || cs.clkHoldMode == 2 || (cs.clkHoldMode == 1 && A.holdT > 0);
+            bool want = onClock || A.flashT > 0 || A.previewT > 0 || cs.clkHoldMode == 2 || (cs.clkHoldMode == 1 && A.holdT > 0);
             if (!cs.clockOn) want = false;
             A.clockA = dm::clampf(A.clockA + (want ? 1.0f : -1.0f) * dt * 10.0f, 0.0f, 1.0f);
         }
@@ -2286,6 +2287,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (hh == 4 || hh == 5) {  // régulateur de la taille de la date / heure (en % de la barre du dock)
                 A.pressIdx = -1;
                 A.set.clkSize = std::min(100, std::max(30, A.set.clkSize + (hh == 5 ? 5 : -5)));
+                A.previewT = 4.0f;  // montre la date et l'heure pour voir l'effet du réglage
+                A.dirty = true;
                 RecalcGeometry();
                 SaveSettings();
                 return 0;
