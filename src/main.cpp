@@ -669,7 +669,7 @@ static void LoadItemImages(Item& it) {
 // ---------------------------------------------------------------------------------------------
 struct Geo {
     float S = 1, s0 = 44, sMax = 80, gap = 7, sepW = 12, padSide = 14, padTop = 9, padBottom = 14;
-    float edgeGap = 10, barH = 70, hideDist = 100, margin = 24, hd = 52;  // hd : diamètre des ronds déplacer / horloge
+    float edgeGap = 10, barH = 70, hideDist = 100, margin = 24, hd = 52, ck = 1;  // ck : échelle du panneau heure/date (proportionnelle à la taille du dock) ; hd : diamètre des ronds déplacer / horloge
     int W = 600, H = 200, X = 0, Y = 0;
     bool vertical = false;
     float L = 600;  // longueur de la fenêtre le long de l'axe du dock
@@ -855,7 +855,14 @@ static void RecalcGeometry() {
     L = std::min(std::max(L, 320.0f * S), monLen);
     float labelArea = g.vertical ? (12 + 240) * S : (12 + 32) * S;
     float T = g.edgeGap + g.padBottom + sMax * 1.55f + g.padTop + labelArea;
-    T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S);  // place du panneau horloge
+    // panneau heure/date : proportionnel à la taille du dock (longueur de la barre au repos)
+    g.ck = std::min(2.2f, std::max(0.8f, (g.base.total + 2 * g.padSide) / (520.0f * S)));
+    {
+        float room = (g.vertical ? (monThick - g.edgeGap - g.barH - 14 * S) / (kClockW * S) : (monThick - g.edgeGap - g.barH - 14 * S) / (kClockH * S));
+        float along = L / ((g.vertical ? kClockH : kClockW) * S);
+        g.ck = std::max(0.6f, std::min(g.ck, std::min(room, along)));
+    }
+    T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S * g.ck);  // place du panneau horloge
     T = std::min(T, monThick);
     g.L = L;
     g.hideDist = g.edgeGap + g.barH + 28 * S;
@@ -935,8 +942,8 @@ static int DaysInMonth(int y, int m) {
 static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, const SYSTEMTIME& st) {
     if (ta < 0.01f) return;
     const Geo& G = A.g;
-    const float S = G.S, bw = kClockW * S, bh = kClockH * S, gap = 12 * S;
-    const float thick = G.edgeGap + G.barH + gap;  // distance depuis le bord d'écran du dock
+    const float S = G.S * G.ck, bw = kClockW * S, bh = kClockH * S, gap = 12 * G.S;
+    const float thick = G.edgeGap + G.barH + gap;  // distance depuis le bord d'écran du dock (gap en px écran)
     float x, y;
     if (G.vertical) {
         x = A.set.side == SIDE_LEFT ? thick : (float)G.W - thick - bw;
@@ -1253,7 +1260,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.1");
+    IniPut(kSecMain, L"Version", L"2.4.2");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
