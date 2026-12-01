@@ -988,17 +988,17 @@ static void HandleCenter(int which, float& uc, float& vc) {
     float u0 = A.realStart - G.padSide, u1 = A.realStart + A.real.total + G.padSide;
     if (A.items.empty()) { u0 = G.L * 0.5f - 45 * G.S; u1 = G.L * 0.5f + 45 * G.S; }
     const float r = G.hd * 0.5f;
-    if (which == 2) {  // régulateur de taille : au-delà du rond déplacer
+    if (which >= 2) {  // régulateurs +/− : 2 = taille des icônes (au-delà du rond déplacer), 3 = taille de l'heure (au-delà du rond horloge)
         const float ext = G.vertical ? 0.5f * G.hd : G.hd;
-        uc = u0 - 10 * G.S - G.hd - 6 * G.S - ext * 0.5f;
+        uc = which == 2 ? u0 - 10 * G.S - G.hd - 6 * G.S - ext * 0.5f : u1 + 10 * G.S + G.hd + 6 * G.S + ext * 0.5f;
     } else
         uc = which == 0 ? u0 - 10 * G.S - r : u1 + 10 * G.S + r;
     vc = G.edgeGap + G.barH * 0.5f;
 }
 // Régulateur de taille des icônes (au repos) : pastille « − | + » en coordonnées écran
-static RectF PillRect(float vs) {
+static RectF PillRect(float vs, int which = 2) {
     float uc, vc;
-    HandleCenter(2, uc, vc);
+    HandleCenter(which, uc, vc);
     RectF c = MapRect(uc, uc, vc + vs, vc + vs);
     const float w = A.g.hd, h = 0.5f * A.g.hd;
     return RectF(c.X - w * 0.5f, c.Y - h * 0.5f, w, h);
@@ -1008,7 +1008,11 @@ static int HandleHit(int x, int y) {
     if (A.hndA < 0.3f || A.hide >= 0.5f) return -1;
     {
         RectF pr = PillRect(0);
-        if (pr.Contains((float)x, (float)y)) return (float)x < pr.X + pr.Width * 0.5f ? 2 : 3;  // 2 = moins, 3 = plus
+        if (pr.Contains((float)x, (float)y)) return (float)x < pr.X + pr.Width * 0.5f ? 2 : 3;  // 2 = moins, 3 = plus (icônes)
+        if (A.set.clockOn) {
+            RectF pc = PillRect(0, 3);
+            if (pc.Contains((float)x, (float)y)) return (float)x < pc.X + pc.Width * 0.5f ? 4 : 5;  // 4 = moins, 5 = plus (heure)
+        }
     }
     float u, v;
     ToUV((float)x, (float)y, u, v);
@@ -1124,9 +1128,9 @@ static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, c
     }
 }
 
-static void DrawSizePill(Graphics& g, const Theme& th, float op, float a, float vs) {
+static void DrawSizePill(Graphics& g, const Theme& th, float op, float a, float vs, int which = 2) {
     const float S = A.g.S;
-    RectF pr = PillRect(vs);
+    RectF pr = PillRect(vs, which);
     GraphicsPath path;
     RRPath(path, pr, pr.Height * 0.5f);
     SolidBrush sh(Color((BYTE)(55 * a * op), 0, 0, 0));
@@ -1163,6 +1167,7 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     GetLocalTime(&st);
     if (vis < 0.01f) { DrawClockPanel(g, 0, 0, 0, pa, st); return; }
     DrawSizePill(g, th, op, vis, vs);
+    if (A.set.clockOn) DrawSizePill(g, th, op, vis, vs, 3);
     for (int w = 0; w < 2; ++w) {
         if (w == 0 && A.set.lockDock) continue;
         if (w == 1 && !A.set.clockOn) continue;
@@ -1414,7 +1419,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.7");
+    IniPut(kSecMain, L"Version", L"2.4.8");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1773,7 +1778,7 @@ static std::vector<ThemeInfo> g_menuThemes;  // thèmes du sous-menu courant
 static void ApplyTheme(const std::wstring& name);
 
 static HWND g_setWnd = nullptr;     // fenêtre Paramètres (settings_ui.h)
-static void OpenSettings();
+static void OpenSettings(int navIdx = -1);  // navIdx : page de la barre latérale (3 = Date et heure)
 static void ApplyIconOpacity();
 
 static void RefreshSettingsTheme();  // settings_ui.h
@@ -2278,6 +2283,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
             int hh = HandleHit(x, y);
             if (hh == 1) { A.pressIdx = -1; return 0; }  // rond de l'horloge : rien à faire au clic
+            if (hh == 4 || hh == 5) {  // régulateur de la taille de la date / heure (en % de la barre du dock)
+                A.pressIdx = -1;
+                A.set.clkSize = std::min(100, std::max(30, A.set.clkSize + (hh == 5 ? 5 : -5)));
+                RecalcGeometry();
+                SaveSettings();
+                return 0;
+            }
             if (hh == 2 || hh == 3) {  // régulateur : taille des icônes au repos − / +
                 A.pressIdx = -1;
                 Settings& st = A.set;
@@ -2372,7 +2384,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                 return TRUE;
             }
-            if (hc == 2 || hc == 3) {
+            if (hc >= 2) {
                 SetCursor(LoadCursorW(nullptr, IDC_HAND));
                 return TRUE;
             }
@@ -2382,6 +2394,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (A.moving && (HWND)lp != h) { A.moving = false; RecalcGeometry(); }
             return 0;
         case WM_RBUTTONUP:
+            if (HandleHit((short)LOWORD(lp), (short)HIWORD(lp)) == 1) {  // clic droit sur le rond horloge : réglages date et heure
+                OpenSettings(3);
+                return 0;
+            }
             ShowMenu(HitAt((short)LOWORD(lp), (short)HIWORD(lp)));
             return 0;
         case WM_DROPFILES: {

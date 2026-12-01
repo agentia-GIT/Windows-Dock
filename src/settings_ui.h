@@ -5,7 +5,7 @@
 #include <uxtheme.h>
 #include <winhttp.h>
 
-static const wchar_t* kVersionW = L"2.4.7";
+static const wchar_t* kVersionW = L"2.4.8";
 static const wchar_t* kDefaultUpdateUrl = L"https://raw.githubusercontent.com/agentia-GIT/Windows-Dock/main/dist/";
 
 enum {
@@ -1547,8 +1547,9 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
-static void OpenSettings() {
+static void OpenSettings(int navIdx) {
     if (g_setWnd) {
+        if (navIdx >= 0) ShowPage(navIdx);
         ShowWindow(g_setWnd, SW_SHOW);
         SetForegroundWindow(g_setWnd);
         return;
@@ -1617,8 +1618,8 @@ static void OpenSettings() {
     Relayout();
     RefreshSettingsTheme();
     SyncControls();
-    g_navSel = 0;
-    ShowPage(0);
+    g_navSel = navIdx >= 0 ? navIdx : 0;
+    ShowPage(g_navSel);
     ShowWindow(h, SW_SHOW);
     SetForegroundWindow(h);
 }
