@@ -126,8 +126,7 @@ struct Settings {
     int clkColor = 0;           // 0 blanc, 1 accent du thème, 2 texte du thème, 3 noir
     bool clkHideTray = false;   // masquer l'horloge de la barre des tâches Windows
     int clkHoldMode = 0;        // 0 au survol seulement, 1 maintenu N après le survol, 2 permanent
-    int clkHoldVal = 1;         // 1..60
-    int clkHoldUnit = 1;        // 0 secondes, 1 minutes
+    int clkHoldVal = 5;         // 1..60 secondes
     bool clkHourly = false;     // apparition automatique à chaque heure pile
     int clkHourlySec = 5;       // durée de cette apparition (secondes)
 };
@@ -943,7 +942,7 @@ static void ApplyTrayClock(bool hide) {
     DWORD_PTR res = 0;
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings", SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 150, &res);
 }
-// Redémarre l'Explorateur Windows (applique la stratégie à coup sûr)
+// Redémarre l'Explorateur Windows : arrêt, attente du redémarrage automatique du shell, sinon lancement manuel
 static void RestartExplorer() {
     wchar_t cmd[] = L"taskkill.exe /F /IM explorer.exe";
     STARTUPINFOW si = {sizeof(si)};
@@ -955,8 +954,25 @@ static void RestartExplorer() {
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
-    Sleep(600);
-    ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    // Windows relance normalement le shell tout seul ; sinon on le lance
+    for (int i = 0; i < 20; ++i) {
+        Sleep(250);
+        if (FindWindowW(L"Shell_TrayWnd", nullptr)) return;
+    }
+    wchar_t win[MAX_PATH] = {};
+    GetWindowsDirectoryW(win, MAX_PATH);
+    std::wstring ex = std::wstring(win) + L"\\explorer.exe";
+    ShellExecuteW(nullptr, L"open", ex.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+// Applique le choix puis redémarre l'Explorateur (en arrière-plan) pour que la barre des tâches le prenne en compte
+static DWORD WINAPI RestartExplorerThread(LPVOID) {
+    RestartExplorer();
+    return 0;
+}
+static void ApplyTrayClockAndRestart(bool hide) {
+    ApplyTrayClock(hide);
+    HANDLE t = CreateThread(nullptr, 0, RestartExplorerThread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
 }
 static UINT g_msgTaskbar = 0;  // « TaskbarCreated » : l'Explorateur a (re)démarré
 
@@ -1398,7 +1414,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.6");
+    IniPut(kSecMain, L"Version", L"2.4.7");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1431,7 +1447,6 @@ static void SaveSettings() {
     IniPutInt(kSecMain, L"HideTaskbarClock", s.clkHideTray);
     IniPutInt(kSecMain, L"ClockHoldMode", s.clkHoldMode);
     IniPutInt(kSecMain, L"ClockHoldValue", s.clkHoldVal);
-    IniPutInt(kSecMain, L"ClockHoldUnit", s.clkHoldUnit);
     IniPutInt(kSecMain, L"ClockHourly", s.clkHourly);
     IniPutInt(kSecMain, L"ClockHourlySeconds", s.clkHourlySec);
     IniPut(kSecMain, L"Theme", s.theme);
@@ -1506,8 +1521,7 @@ static void LoadSettings() {
     s.clkColor = std::min(std::max(IniInt(kSecMain, L"ClockColor", 0), 0), 3);
     s.clkHideTray = IniInt(kSecMain, L"HideTaskbarClock", 0) != 0;
     s.clkHoldMode = std::min(std::max(IniInt(kSecMain, L"ClockHoldMode", 0), 0), 2);
-    s.clkHoldVal = std::min(std::max(IniInt(kSecMain, L"ClockHoldValue", 1), 1), 60);
-    s.clkHoldUnit = std::min(std::max(IniInt(kSecMain, L"ClockHoldUnit", 1), 0), 1);
+    s.clkHoldVal = std::min(std::max(IniInt(kSecMain, L"ClockHoldValue", 5), 1), 60);
     s.clkHourly = IniInt(kSecMain, L"ClockHourly", 0) != 0;
     s.clkHourlySec = std::min(std::max(IniInt(kSecMain, L"ClockHourlySeconds", 5), 2), 30);
     s.theme = IniGet(kSecMain, L"Theme", L"Dark");
@@ -2004,7 +2018,7 @@ static void Tick() {
                 A.flashT = (float)cs.clkHourlySec;
             }
             if (A.flashT > 0) A.flashT -= dt;
-            if (onClock) A.holdT = (float)cs.clkHoldVal * (cs.clkHoldUnit ? 60.0f : 1.0f);
+            if (onClock) A.holdT = (float)cs.clkHoldVal;
             else if (A.holdT > 0) A.holdT -= dt;
             bool want = onClock || A.flashT > 0 || cs.clkHoldMode == 2 || (cs.clkHoldMode == 1 && A.holdT > 0);
             if (!cs.clockOn) want = false;

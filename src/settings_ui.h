@@ -5,7 +5,7 @@
 #include <uxtheme.h>
 #include <winhttp.h>
 
-static const wchar_t* kVersionW = L"2.4.6";
+static const wchar_t* kVersionW = L"2.4.7";
 static const wchar_t* kDefaultUpdateUrl = L"https://raw.githubusercontent.com/agentia-GIT/Windows-Dock/main/dist/";
 
 enum {
@@ -21,7 +21,7 @@ enum {
     IDC_GAL = 1170, IDC_GAL_FOLDER, IDC_GAL_REFRESH, IDC_HDR, IDC_HINT,
     IDC_C_ON = 1300, IDC_C_TIME, IDC_C_DATE, IDC_C_CAL, IDC_C_SEC, IDC_C_SHADOW, IDC_C_HOURLY, IDC_C_TRAY,  // page Date et heure (interrupteurs)
     IDC_C_SIZE = 1310, IDC_C_OPAC, IDC_K_HOLD, IDC_K_HSEC,
-    IDC_K_MODE = 1330, IDC_K_UNIT, IDC_K_RESTART,
+    IDC_K_MODE = 1330, IDC_K_RESTART = 1332,
     IDC_C_FMT = 1320, IDC_C_DFMT, IDC_C_COLOR
 };
 static const int kValueLabelOffset = 500;  // le libellé de valeur d'un curseur a l'ID du curseur + 500
@@ -561,11 +561,9 @@ static void SyncControls(bool full = true) {
         ChkSet(GetDlgItem(k, IDC_C_HOURLY), s.clkHourly);
         ChkSet(GetDlgItem(k, IDC_C_TRAY), s.clkHideTray);
         SendMessageW(GetDlgItem(k, IDC_K_MODE), CB_SETCURSEL, s.clkHoldMode, 0);
-        SendMessageW(GetDlgItem(k, IDC_K_UNIT), CB_SETCURSEL, s.clkHoldUnit, 0);
-        SetSlider(k, IDC_K_HOLD, s.clkHoldVal, s.clkHoldUnit ? L" min" : L" s");
+        SetSlider(k, IDC_K_HOLD, s.clkHoldVal, L" s");
         SetSlider(k, IDC_K_HSEC, s.clkHourlySec, L" s");
         EnableWindow(GetDlgItem(k, IDC_K_HOLD), s.clkHoldMode == 1);
-        EnableWindow(GetDlgItem(k, IDC_K_UNIT), s.clkHoldMode == 1);
         EnableWindow(GetDlgItem(k, IDC_K_HSEC), s.clkHourly);
     }
     if (full || GetFocus() != GetDlgItem(b, IDC_HOTKEY)) SetDlgItemTextW(b, IDC_HOTKEY, s.hotkey.c_str());
@@ -1117,20 +1115,16 @@ static void BuildPageClockShow(HWND p) {
     Cmb(p, 190, 14, 300, IDC_K_MODE, {T(L"Seulement pendant le survol du rond", L"Only while hovering the circle"),
                                        T(L"Maintenu un moment après le survol", L"Kept for a while after hovering"),
                                        T(L"Permanent", L"Permanent")});
-    Slider(p, IDC_K_HOLD, T(L"Durée de maintien (1 à 60)", L"Keep duration (1 to 60)"), 56, 1, 60);
-    Lbl(p, T(L"Unité de la durée", L"Duration unit"), 14, 98, 170);
-    Cmb(p, 190, 94, 200, IDC_K_UNIT, {T(L"Secondes", L"Seconds"), T(L"Minutes", L"Minutes")});
+    Slider(p, IDC_K_HOLD, T(L"Durée de maintien (secondes)", L"Keep duration (seconds)"), 56, 1, 60);
     Chk(p, T(L"Afficher automatiquement la date et l'heure à chaque heure pile", L"Automatically show date and time on the hour"), 14, 146, 600, IDC_C_HOURLY);
     Slider(p, IDC_K_HSEC, T(L"Durée de l'apparition (secondes)", L"Pop-up duration (seconds)"), 184, 2, 30);
     Chk(p, T(L"Masquer l'horloge de la barre des tâches Windows", L"Hide the Windows taskbar clock"), 14, 244, 600, IDC_C_TRAY);
     Btn(p, T(L"Redémarrer l'Explorateur (appliquer)", L"Restart Explorer (apply)"), 14, 280, 300, IDC_K_RESTART, 30);
     Hint(p, T(L"Le maintien et l'apparition horaire s'appliquent au panneau date / heure / calendrier. Si le dock est en masquage automatique, "
-              L"il réapparaît le temps de l'affichage horaire. Masquer l'horloge de Windows utilise la stratégie « Supprimer l'horloge » "
-              L"de votre session : selon la version de Windows, il peut falloir redémarrer l'Explorateur (bouton ci-dessus). "
-              L"Décochez l'option pour la ré-afficher.",
+              L"il réapparaît le temps de l'affichage horaire. Activer ou désactiver le masquage de l'horloge Windows redémarre automatiquement l'Explorateur (la barre des tâches "
+              L"disparaît 1 à 2 secondes). Le bouton ci-dessus force ce redémarrage à la demande.",
               L"Keep and hourly pop-up apply to the date / time / calendar panel. With auto-hide, the dock reappears during the hourly display. "
-              L"Hiding the Windows clock uses the per-user 'Remove clock' policy: depending on the Windows version, Explorer may need a restart "
-              L"(button above). Untick the option to show it again."),
+              L"Turning the Windows clock hiding on or off restarts Explorer automatically (the taskbar disappears for 1-2 seconds). The button above forces a restart on demand."),
          14, 326, 600, 110);
 }
 
@@ -1222,7 +1216,7 @@ static void OnSlider(HWND ctl, WPARAM wp) {
         case IDC_ICOP: s.iconOpacity = v; SetSlider(a, id, v, L" %"); ApplyIconOpacity(); break;
         case IDC_AHDELAY: s.autoHideDelay = v; SetSlider(b, id, v, L" ms"); break;
         case IDC_C_SIZE: s.clkSize = v; SetSlider(g_pg[5], id, v, L" %"); RecalcGeometry(); break;
-        case IDC_K_HOLD: s.clkHoldVal = v; SetSlider(g_pg[6], id, v, s.clkHoldUnit ? L" min" : L" s"); break;
+        case IDC_K_HOLD: s.clkHoldVal = v; SetSlider(g_pg[6], id, v, L" s"); break;
         case IDC_K_HSEC: s.clkHourlySec = v; SetSlider(g_pg[6], id, v, L" s"); break;
         case IDC_C_OPAC: s.clkOpacity = v; SetSlider(g_pg[5], id, v, L" %"); A.dirty = true; break;
         default: return;
@@ -1274,19 +1268,11 @@ static void OnCommand(HWND h, int id, int code, HWND ctl) {
         case IDC_C_SEC: s.clkSeconds = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
         case IDC_C_SHADOW: s.clkShadow = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
         case IDC_C_HOURLY: s.clkHourly = ChkGet(ctl); EnableWindow(GetDlgItem(g_pg[6], IDC_K_HSEC), s.clkHourly); SaveSettings(); break;
-        case IDC_C_TRAY: s.clkHideTray = ChkGet(ctl); ApplyTrayClock(s.clkHideTray); SaveSettings(); break;
+        case IDC_C_TRAY: s.clkHideTray = ChkGet(ctl); SaveSettings(); ApplyTrayClockAndRestart(s.clkHideTray); break;
         case IDC_K_MODE:
             if (code == CBN_SELCHANGE) {
                 s.clkHoldMode = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
                 EnableWindow(GetDlgItem(g_pg[6], IDC_K_HOLD), s.clkHoldMode == 1);
-                EnableWindow(GetDlgItem(g_pg[6], IDC_K_UNIT), s.clkHoldMode == 1);
-                SaveSettings();
-            }
-            break;
-        case IDC_K_UNIT:
-            if (code == CBN_SELCHANGE) {
-                s.clkHoldUnit = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
-                SetSlider(g_pg[6], IDC_K_HOLD, s.clkHoldVal, s.clkHoldUnit ? L" min" : L" s");
                 SaveSettings();
             }
             break;
@@ -1294,8 +1280,7 @@ static void OnCommand(HWND h, int id, int code, HWND ctl) {
             if (MessageBoxW(h, T(L"L'Explorateur Windows va redémarrer (la barre des tâches disparaît quelques secondes). Continuer ?",
                                  L"Windows Explorer will restart (the taskbar disappears for a few seconds). Continue?"),
                             kAppName, MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                ApplyTrayClock(s.clkHideTray);
-                RestartExplorer();
+                ApplyTrayClockAndRestart(s.clkHideTray);
             }
             break;
         case IDC_C_FMT:
