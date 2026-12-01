@@ -801,6 +801,8 @@ static std::vector<bool> SepVec() {
 
 static bool AutoHideOn() { return A.set.autoHide && !A.set.free; }
 
+static const float kClockW = 190.0f, kClockH = 216.0f;  // panneau heure / date / calendrier (px logiques)
+
 static void RecalcGeometry() {
     Geo& g = A.g;
     const int prevW = g.W, prevH = g.H;
@@ -853,6 +855,7 @@ static void RecalcGeometry() {
     L = std::min(std::max(L, 320.0f * S), monLen);
     float labelArea = g.vertical ? (12 + 240) * S : (12 + 32) * S;
     float T = g.edgeGap + g.padBottom + sMax * 1.55f + g.padTop + labelArea;
+    T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S);  // place du panneau horloge
     T = std::min(T, monThick);
     g.L = L;
     g.hideDist = g.edgeGap + g.barH + 28 * S;
@@ -920,6 +923,79 @@ static int HandleHit(int x, int y) {
     return -1;
 }
 
+// Heure, date et mini-calendrier du mois : texte seul (sans fenêtre ni fond), dans la zone libre à côté du dock,
+// calé sur le rond de l'horloge (son bord extérieur) et ouvert vers le début du dock.
+
+static int DaysInMonth(int y, int m) {
+    static const int d[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    return m == 2 && leap ? 29 : d[m - 1];
+}
+
+static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, const SYSTEMTIME& st) {
+    if (ta < 0.01f) return;
+    const Geo& G = A.g;
+    const float S = G.S, bw = kClockW * S, bh = kClockH * S, gap = 12 * S;
+    const float thick = G.edgeGap + G.barH + gap;  // distance depuis le bord d'écran du dock
+    float x, y;
+    if (G.vertical) {
+        x = A.set.side == SIDE_LEFT ? thick : (float)G.W - thick - bw;
+        y = cy + r - bh;
+        y = std::max(0.0f, std::min(y, (float)G.H - bh));
+    } else {
+        y = A.set.side == SIDE_TOP ? thick : (float)G.H - thick - bh;
+        x = cx + r - bw;
+        x = std::max(0.0f, std::min(x, (float)G.W - bw));
+    }
+    wchar_t tb[48] = {}, db[96] = {};
+    GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, tb, 48);
+    GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"dddd d MMMM yyyy", db, 96);
+    FontFamily ff(A.set.fontName.c_str());
+    Font fT(&ff, 34 * S, FontStyleBold, UnitPixel), fD(&ff, 13 * S, FontStyleRegular, UnitPixel),
+        fH(&ff, 11 * S, FontStyleBold, UnitPixel), fN(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
+    StringFormat sf;
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetFormatFlags(StringFormatFlagsNoWrap);
+    auto text = [&](const wchar_t* t, const Font& f, RectF rc, Color c, float alphaMul = 1.0f) {
+        for (int pass = 0; pass < 2; ++pass) {  // ombre puis texte : lisible sur n'importe quel fond d'écran
+            float o = pass == 0 ? 1.3f * S : 0.0f;
+            SolidBrush br(pass == 0 ? Color((BYTE)(170 * ta * alphaMul), 0, 0, 0) : Color((BYTE)(c.GetA() * ta * alphaMul), c.GetR(), c.GetG(), c.GetB()));
+            g.DrawString(t, -1, &f, RectF(rc.X + o, rc.Y + o, rc.Width, rc.Height), &sf, &br);
+        }
+    };
+    const Color white(255, 255, 255, 255);
+    text(tb, fT, RectF(x, y, bw, 44 * S), white);
+    text(db, fD, RectF(x, y + 44 * S, bw, 22 * S), white, 0.9f);
+    // mini-calendrier du mois en cours
+    int firstDow = ((st.wDayOfWeek - (st.wDay - 1) % 7) % 7 + 7) % 7;  // 0 = dimanche
+    DWORD fdw = 0;  // 0 = lundi ... 6 = dimanche (réglage de Windows)
+    GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER, (LPWSTR)&fdw, sizeof(fdw) / sizeof(wchar_t));
+    int startCol = ((firstDow - 1 - (int)fdw) % 7 + 7) % 7;  // colonne du 1er du mois
+    float cw = bw / 7.0f, ch = 20 * S, gy = y + 72 * S;
+    for (int c = 0; c < 7; ++c) {  // initiales des jours (lundi 2024-01-01 + décalage)
+        SYSTEMTIME d = {};
+        d.wYear = 2024; d.wMonth = 1; d.wDay = (WORD)(1 + ((int)fdw + c) % 7);
+        wchar_t nm[16] = {};
+        GetDateFormatW(LOCALE_USER_DEFAULT, 0, &d, L"ddd", nm, 16);
+        nm[2] = 0;
+        text(nm, fH, RectF(x + c * cw, gy, cw, ch), white, 0.62f);
+    }
+    int dim = DaysInMonth(st.wYear, st.wMonth);
+    for (int day = 1; day <= dim; ++day) {
+        int idx = startCol + day - 1, col = idx % 7, row = idx / 7;
+        RectF cell(x + col * cw, gy + ch * (row + 1), cw, ch);
+        wchar_t n[8];
+        swprintf(n, 8, L"%d", day);
+        if (day == st.wDay) {
+            float d = std::min(cw, ch) - 1 * S;
+            SolidBrush tb2(Color((BYTE)(215 * ta), A.th.accent.GetR(), A.th.accent.GetG(), A.th.accent.GetB()));
+            g.FillEllipse(&tb2, cell.X + (cw - d) * 0.5f, cell.Y + (ch - d) * 0.5f, d, d);
+        }
+        text(n, fN, cell, white, day == st.wDay ? 1.0f : 0.86f);
+    }
+}
+
 static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     const Geo& G = A.g;
     const float S = G.S, r = G.hd * 0.5f;
@@ -934,7 +1010,7 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
         vc += vs;
         RectF cr = MapRect(uc - r, uc + r, vc - r, vc + r);
         const float cx = cr.X + cr.Width * 0.5f, cy = cr.Y + cr.Height * 0.5f;
-        const float a = vis * (w == 1 ? 1.0f - A.clockA : 1.0f);  // le rond de l'horloge s'efface pour laisser l'heure seule
+        const float a = vis;
         if (a > 0.01f) {
             SolidBrush sh(Color((BYTE)(55 * a * op), 0, 0, 0));
             g.FillEllipse(&sh, RectF(cr.X, cr.Y + 2 * S, cr.Width, cr.Height));
@@ -977,28 +1053,7 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
                 g.DrawLine(&pen, cx, cy, cx + std::sin(am) * rr * 0.80f, cy - std::cos(am) * rr * 0.80f);
             }
         }
-        if (w == 1) {
-            // Heure puis date dessous, sans cadre ni fond : texte seul, légèrement ombré
-            const float ta = vis * A.clockA;
-            if (ta > 0.01f) {
-                wchar_t tb[48] = {}, db[64] = {};
-                GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, tb, 48);
-                GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"ddd d MMM", db, 64);
-                FontFamily ff(A.set.fontName.c_str());
-                Font fT(&ff, G.hd * 0.40f, FontStyleBold, UnitPixel), fD(&ff, G.hd * 0.22f, FontStyleRegular, UnitPixel);
-                StringFormat sf;
-                sf.SetAlignment(StringAlignmentCenter);
-                sf.SetLineAlignment(StringAlignmentCenter);
-                sf.SetFormatFlags(StringFormatFlagsNoWrap);
-                RectF tr(cx - 80 * S, cy - G.hd * 0.42f, 160 * S, G.hd * 0.44f), dr(cx - 80 * S, cy + G.hd * 0.02f, 160 * S, G.hd * 0.34f);
-                for (int pass = 0; pass < 2; ++pass) {
-                    float o = pass == 0 ? 1.3f * S : 0.0f;
-                    SolidBrush br(pass == 0 ? Color((BYTE)(170 * ta), 0, 0, 0) : Color((BYTE)(255 * ta), 255, 255, 255));
-                    g.DrawString(tb, -1, &fT, RectF(tr.X + o, tr.Y + o, tr.Width, tr.Height), &sf, &br);
-                    g.DrawString(db, -1, &fD, RectF(dr.X + o, dr.Y + o, dr.Width, dr.Height), &sf, &br);
-                }
-            }
-        }
+        if (w == 1) DrawClockPanel(g, cx, cy, r, vis * A.clockA, st);
     }
 }
 
@@ -1198,7 +1253,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.0");
+    IniPut(kSecMain, L"Version", L"2.4.1");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
