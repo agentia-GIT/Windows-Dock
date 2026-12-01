@@ -5,7 +5,7 @@
 #include <uxtheme.h>
 #include <winhttp.h>
 
-static const wchar_t* kVersionW = L"2.4.3";
+static const wchar_t* kVersionW = L"2.4.4";
 static const wchar_t* kDefaultUpdateUrl = L"https://raw.githubusercontent.com/agentia-GIT/Windows-Dock/main/dist/";
 
 enum {
@@ -18,14 +18,17 @@ enum {
     IDC_E_TITLE = 1140, IDC_E_CMD, IDC_E_ARGS, IDC_E_WD, IDC_E_ICON, IDC_B_CMD, IDC_B_ICON, IDC_E_SHOW, IDC_APPLYITEM,
     IDC_U_LOCAL = 1150, IDC_U_REMOTE, IDC_U_CHECK, IDC_U_UPDATE, IDC_U_LOG, IDC_U_FOLDER,
     IDC_CLOSE = 1160,
-    IDC_GAL = 1170, IDC_GAL_FOLDER, IDC_GAL_REFRESH, IDC_HDR, IDC_HINT
+    IDC_GAL = 1170, IDC_GAL_FOLDER, IDC_GAL_REFRESH, IDC_HDR, IDC_HINT,
+    IDC_C_ON = 1300, IDC_C_TIME, IDC_C_DATE, IDC_C_CAL, IDC_C_SEC, IDC_C_SHADOW,  // page Date et heure (interrupteurs)
+    IDC_C_SIZE = 1310, IDC_C_OPAC,
+    IDC_C_FMT = 1320, IDC_C_DFMT, IDC_C_COLOR
 };
 static const int kValueLabelOffset = 500;  // le libellé de valeur d'un curseur a l'ID du curseur + 500
 enum { WM_UPD = WM_APP + 1 };               // wParam : 0 statut, 1 version distante, 2 succès, 3 échec
 
-// Pages : 0 Apparence, 1 Comportement, 2 Éléments, 3 Mise à jour, 4 Galerie de thèmes
-static const int kPages = 5;
-static const int kNavPage[kPages] = {4, 0, 1, 2, 3};  // ordre de la barre latérale -> page
+// Pages : 0 Apparence, 1 Comportement, 2 Éléments, 3 Mise à jour, 4 Galerie de thèmes, 5 Date et heure
+static const int kPages = 6;
+static const int kNavPage[kPages] = {4, 0, 1, 5, 2, 3};  // ordre de la barre latérale -> page
 static HWND g_nav = nullptr, g_pg[kPages] = {};
 static int g_navSel = 0, g_navHot = -1;
 static HFONT g_font = nullptr, g_fontH = nullptr, g_fontS = nullptr;
@@ -86,7 +89,7 @@ static void ChkSet(HWND c, bool on) {
     SetWindowLongPtrW(c, GWLP_USERDATA, on ? 1 : 0);
     InvalidateRect(c, nullptr, FALSE);
 }
-static bool IsSwitchId(int id) { return id >= IDC_AUTOHIDE && id <= IDC_FREEMODE; }
+static bool IsSwitchId(int id) { return (id >= IDC_AUTOHIDE && id <= IDC_FREEMODE) || (id >= IDC_C_ON && id <= IDC_C_SHADOW); }
 static HWND Edt(HWND p, int x, int y, int w, int id) {
     return Mk(p, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, x, y, w, 26, id);
 }
@@ -540,6 +543,20 @@ static void SyncControls(bool full = true) {
     ChkSet(GetDlgItem(b, IDC_LOCKDOCK), s.lockDock);
     ChkSet(GetDlgItem(b, IDC_FREEMODE), s.free);
     SetSlider(b, IDC_AHDELAY, s.autoHideDelay, L" ms");
+    {
+        HWND c = g_pg[5];
+        ChkSet(GetDlgItem(c, IDC_C_ON), s.clockOn);
+        ChkSet(GetDlgItem(c, IDC_C_TIME), s.clkTime);
+        ChkSet(GetDlgItem(c, IDC_C_DATE), s.clkDate);
+        ChkSet(GetDlgItem(c, IDC_C_CAL), s.clkCal);
+        ChkSet(GetDlgItem(c, IDC_C_SEC), s.clkSeconds);
+        ChkSet(GetDlgItem(c, IDC_C_SHADOW), s.clkShadow);
+        SetSlider(c, IDC_C_SIZE, s.clkSize, L" %");
+        SetSlider(c, IDC_C_OPAC, s.clkOpacity, L" %");
+        SendMessageW(GetDlgItem(c, IDC_C_FMT), CB_SETCURSEL, s.clkFormat, 0);
+        SendMessageW(GetDlgItem(c, IDC_C_DFMT), CB_SETCURSEL, s.clkDateFmt, 0);
+        SendMessageW(GetDlgItem(c, IDC_C_COLOR), CB_SETCURSEL, s.clkColor, 0);
+    }
     if (full || GetFocus() != GetDlgItem(b, IDC_HOTKEY)) SetDlgItemTextW(b, IDC_HOTKEY, s.hotkey.c_str());
     if (full || ListIsStale()) {
         int sel = SelectedItem();
@@ -620,12 +637,12 @@ static void OnDrawItem(DRAWITEMSTRUCT* d) {
 // ---------------------------------------------------------------------------------------------
 // Barre latérale
 // ---------------------------------------------------------------------------------------------
-static const wchar_t* kNavGlyph[kPages] = {L"", L"", L"", L"", L""};
+static const wchar_t* kNavGlyph[kPages] = {L"\xE790", L"\xE7F4", L"\xE713", L"\xE121", L"\xE8FD", L"\xE895"};
 static void ShowPage(int navIdx);
 
 static std::wstring NavLabel(int i) {
     const wchar_t* n[kPages] = {T(L"Thèmes", L"Themes"), T(L"Apparence", L"Appearance"), T(L"Comportement", L"Behavior"),
-                                T(L"Éléments", L"Items"), T(L"Mise à jour", L"Update")};
+                                T(L"Date et heure", L"Date & time"), T(L"Éléments", L"Items"), T(L"Mise à jour", L"Update")};
     return n[i];
 }
 static RectF NavItemRect(int i) {
@@ -1060,6 +1077,29 @@ static void BuildPageBehavior(HWND p) {
          14, 362, 600, 60);
 }
 
+static void BuildPageClock(HWND p) {
+    Header(p, T(L"Date et heure", L"Date & time"));
+    Chk(p, T(L"Afficher le rond horloge (heure et date au survol)", L"Show the clock circle (time and date on hover)"), 14, 14, 560, IDC_C_ON);
+    Chk(p, T(L"Afficher l'heure", L"Show the time"), 14, 42, 420, IDC_C_TIME);
+    Chk(p, T(L"Afficher la date", L"Show the date"), 14, 70, 420, IDC_C_DATE);
+    Chk(p, T(L"Afficher le mini-calendrier du mois", L"Show the month mini-calendar"), 14, 98, 420, IDC_C_CAL);
+    Chk(p, T(L"Afficher les secondes", L"Show seconds"), 14, 126, 420, IDC_C_SEC);
+    Chk(p, T(L"Ombre sous le texte (lisibilité)", L"Text shadow (readability)"), 14, 154, 420, IDC_C_SHADOW);
+    Slider(p, IDC_C_SIZE, T(L"Taille (% de la barre du dock)", L"Size (% of the dock bar)"), 198, 30, 100);
+    Slider(p, IDC_C_OPAC, T(L"Opacité du texte", L"Text opacity"), 236, 20, 100);
+    Lbl(p, T(L"Format de l'heure", L"Time format"), 14, 288, 170);
+    Cmb(p, 190, 284, 220, IDC_C_FMT, {T(L"Selon Windows", L"System default"), T(L"24 heures", L"24-hour"), T(L"12 heures (AM/PM)", L"12-hour (AM/PM)")});
+    Lbl(p, T(L"Format de la date", L"Date format"), 14, 322, 170);
+    Cmb(p, 190, 318, 220, IDC_C_DFMT, {T(L"Longue (mardi 1 décembre 2026)", L"Long (Tuesday 1 December 2026)"),
+                                       T(L"Abrégée (mar 1 déc 2026)", L"Short (Tue 1 Dec 2026)"), T(L"Numérique (01/12/2026)", L"Numeric (01/12/2026)")});
+    Lbl(p, T(L"Couleur du texte", L"Text color"), 14, 356, 170);
+    Cmb(p, 190, 352, 220, IDC_C_COLOR, {T(L"Blanc", L"White"), T(L"Couleur d'accent du thème", L"Theme accent"),
+                                        T(L"Texte du thème", L"Theme text"), T(L"Noir", L"Black")});
+    Hint(p, T(L"Survolez le dock puis le rond horloge pour voir le résultat. À 100 %, le bloc fait au plus la longueur de la barre du dock.",
+              L"Hover the dock, then the clock circle, to preview. At 100% the block is at most as long as the dock bar."),
+         14, 396, 600, 40);
+}
+
 static void BuildPageItems(HWND p) {
     Header(p, T(L"Éléments du dock", L"Dock items"));
     HWND lv = Mk(p, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 12, 10, 590, 170, IDC_LIST);
@@ -1147,6 +1187,8 @@ static void OnSlider(HWND ctl, WPARAM wp) {
         case IDC_THOP: s.themeOpacity = v; SetSlider(a, id, v, L" %"); A.dirty = true; break;
         case IDC_ICOP: s.iconOpacity = v; SetSlider(a, id, v, L" %"); ApplyIconOpacity(); break;
         case IDC_AHDELAY: s.autoHideDelay = v; SetSlider(b, id, v, L" ms"); break;
+        case IDC_C_SIZE: s.clkSize = v; SetSlider(g_pg[5], id, v, L" %"); RecalcGeometry(); break;
+        case IDC_C_OPAC: s.clkOpacity = v; SetSlider(g_pg[5], id, v, L" %"); A.dirty = true; break;
         default: return;
     }
     if (LOWORD(wp) != TB_THUMBTRACK) SaveSettings();  // pas d'écriture disque pendant le glissement
@@ -1189,6 +1231,21 @@ static void OnCommand(HWND h, int id, int code, HWND ctl) {
             RecalcGeometry(); SaveSettings();
             break;
         case IDC_AUTOSTART: AutostartSet(ChkGet(ctl)); break;
+        case IDC_C_ON: s.clockOn = ChkGet(ctl); RecalcGeometry(); SaveSettings(); break;
+        case IDC_C_TIME: s.clkTime = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
+        case IDC_C_DATE: s.clkDate = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
+        case IDC_C_CAL: s.clkCal = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
+        case IDC_C_SEC: s.clkSeconds = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
+        case IDC_C_SHADOW: s.clkShadow = ChkGet(ctl); A.dirty = true; SaveSettings(); break;
+        case IDC_C_FMT:
+            if (code == CBN_SELCHANGE) { s.clkFormat = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0); A.dirty = true; SaveSettings(); }
+            break;
+        case IDC_C_DFMT:
+            if (code == CBN_SELCHANGE) { s.clkDateFmt = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0); A.dirty = true; SaveSettings(); }
+            break;
+        case IDC_C_COLOR:
+            if (code == CBN_SELCHANGE) { s.clkColor = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0); A.dirty = true; SaveSettings(); }
+            break;
         case IDC_HKAPPLY: {
             GetDlgItemTextW(b, IDC_HOTKEY, buf, 256);
             std::wstring hk = Trim(buf);
@@ -1507,6 +1564,7 @@ static void OpenSettings() {
     BuildPageItems(g_pg[2]);
     BuildPageUpdate(g_pg[3]);
     BuildPageThemes(g_pg[4]);
+    BuildPageClock(g_pg[5]);
     g_dx = g_dy = 0;
     GalRebuild();
     Relayout();

@@ -116,6 +116,14 @@ struct Settings {
     bool free = false;      // dock flottant : position libre sur le bureau
     int freeX = 0, freeY = 0;
     bool lockDock = false;  // interdit de déplacer le dock à la souris
+    // Date et heure (rond horloge + panneau au survol)
+    bool clockOn = true;        // rond horloge affiché
+    bool clkTime = true, clkDate = true, clkCal = true, clkSeconds = false, clkShadow = true;
+    int clkSize = 100;          // % de la longueur de la barre du dock (30..100)
+    int clkOpacity = 100;       // % (20..100)
+    int clkFormat = 0;          // 0 système, 1 24 h, 2 12 h
+    int clkDateFmt = 0;         // 0 long, 1 abrégé, 2 numérique
+    int clkColor = 0;           // 0 blanc, 1 accent du thème, 2 texte du thème, 3 noir
 };
 
 static std::wstring g_ini;
@@ -698,7 +706,7 @@ struct App {
     // dynamique
     float hoverW = 0, hide = 1.0f, idleT = 0, labelA = 0, realStart = 0;
     float hndA = 0, clockA = 0;  // apparition des ronds / de l'heure au survol
-    int lastMin = -1;
+    int lastMin = -1, lastSec = -1;
     bool hotPrev = false, forceHidden = false, menuOpen = false, dirty = true;
     dm::Layout real;
     int hoverIdx = -1, labelIdx = -1;
@@ -855,15 +863,14 @@ static void RecalcGeometry() {
     L = std::min(std::max(L, 320.0f * S), monLen);
     float labelArea = g.vertical ? (12 + 240) * S : (12 + 32) * S;
     float T = g.edgeGap + g.padBottom + sMax * 1.55f + g.padTop + labelArea;
-    // panneau heure/date : sa hauteur (dock vertical) / largeur (dock horizontal) = distance du haut du rond « déplacer »
-    // au bas du rond « horloge », soit toute la longueur du dock
+    // panneau heure/date : proportionnel à la barre du dock (longueur au repos) et jamais plus grand qu'elle
     {
-        float span = L - 2 * 24 * S;
-        float ck = span / ((g.vertical ? kClockH : kClockW) * S);
+        float barLen = g.base.total + 2 * g.padSide;
+        float ck = barLen * (A.set.clkSize / 100.0f) / ((g.vertical ? kClockH : kClockW) * S);
         float room = (monThick - g.edgeGap - g.barH - 14 * S) / ((g.vertical ? kClockW : kClockH) * S);
-        g.ck = std::max(0.6f, std::min(ck, room));
+        g.ck = std::max(0.3f, std::min(ck, room));
     }
-    T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S * g.ck);  // place du panneau horloge
+    if (A.set.clockOn) T = std::max(T, g.edgeGap + g.barH + 14 * S + (g.vertical ? kClockW : kClockH) * S * g.ck);  // place du panneau horloge
     T = std::min(T, monThick);
     g.L = L;
     g.hideDist = g.edgeGap + g.barH + 28 * S;
@@ -924,6 +931,7 @@ static int HandleHit(int x, int y) {
     ToUV((float)x, (float)y, u, v);
     for (int w = 0; w < 2; ++w) {
         if (w == 0 && A.set.lockDock) continue;
+        if (w == 1 && !A.set.clockOn) continue;
         float uc, vc;
         HandleCenter(w, uc, vc);
         if (std::hypot(u - uc, v - vc) <= A.g.hd * 0.5f + 2 * A.g.S) return w;
@@ -941,53 +949,81 @@ static int DaysInMonth(int y, int m) {
 }
 
 static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, const SYSTEMTIME& st) {
+    (void)cx; (void)cy; (void)r;
+    const Settings& cs = A.set;
+    if (!cs.clockOn || (!cs.clkTime && !cs.clkDate && !cs.clkCal)) return;
+    ta *= cs.clkOpacity / 100.0f;
     if (ta < 0.01f) return;
     const Geo& G = A.g;
-    const float S = G.S * G.ck, bw = kClockW * S, bh = kClockH * S, gap = 12 * G.S;
-    const float thick = G.edgeGap + G.barH + gap;  // distance depuis le bord d'écran du dock (gap en px écran)
+    const float S = G.S * G.ck, bw = kClockW * S, gap = 12 * G.S;
+    const float hT = cs.clkTime ? 44 * S : 0, hD = cs.clkDate ? 22 * S : 0, hC = cs.clkCal ? 140 * S : 0;
+    const float sp = ((cs.clkTime || cs.clkDate) && cs.clkCal) ? 6 * S : 0;
+    const float bh = hT + hD + sp + hC;
+    const float thick = G.edgeGap + G.barH + gap;  // distance depuis le bord d'écran du dock
     float x, y;
-    if (G.vertical) {
+    if (G.vertical) {  // centré sur la longueur de la barre
         x = A.set.side == SIDE_LEFT ? thick : (float)G.W - thick - bw;
-        y = cy + r - bh;
-        y = std::max(0.0f, std::min(y, (float)G.H - bh));
+        y = std::max(0.0f, std::min(G.L * 0.5f - bh * 0.5f, (float)G.H - bh));
     } else {
         y = A.set.side == SIDE_TOP ? thick : (float)G.H - thick - bh;
-        x = cx + r - bw;
-        x = std::max(0.0f, std::min(x, (float)G.W - bw));
+        x = std::max(0.0f, std::min(G.L * 0.5f - bw * 0.5f, (float)G.W - bw));
     }
-    wchar_t tb[48] = {}, db[96] = {};
-    GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, tb, 48);
-    GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"dddd d MMMM yyyy", db, 96);
+    wchar_t tb[64] = {}, db[96] = {};
+    {
+        const DWORD secF = cs.clkSeconds ? 0 : TIME_NOSECONDS;
+        if (cs.clkFormat == 0) GetTimeFormatW(LOCALE_USER_DEFAULT, secF, &st, nullptr, tb, 64);
+        else if (cs.clkFormat == 1) GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, cs.clkSeconds ? L"HH:mm:ss" : L"HH:mm", tb, 64);
+        else GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, cs.clkSeconds ? L"hh:mm:ss tt" : L"hh:mm tt", tb, 64);
+        if (cs.clkDateFmt == 0) GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"dddd d MMMM yyyy", db, 96);
+        else if (cs.clkDateFmt == 1) GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"ddd d MMM yyyy", db, 96);
+        else GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, nullptr, db, 96);
+    }
     FontFamily ff(A.set.fontName.c_str());
-    Font fT(&ff, 34 * S, FontStyleBold, UnitPixel), fD(&ff, 13 * S, FontStyleRegular, UnitPixel),
-        fH(&ff, 11 * S, FontStyleBold, UnitPixel), fN(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
     StringFormat sf;
     sf.SetAlignment(StringAlignmentCenter);
     sf.SetLineAlignment(StringAlignmentCenter);
     sf.SetFormatFlags(StringFormatFlagsNoWrap);
+    // police réduite si le texte dépasse la largeur du panneau
+    auto fitSize = [&](const wchar_t* t, float px, int style) {
+        Font f(&ff, px, style, UnitPixel);
+        RectF bb;
+        g.MeasureString(t, -1, &f, PointF(0, 0), &sf, &bb);
+        return bb.Width > bw ? px * bw / bb.Width * 0.97f : px;
+    };
+    Font fT(&ff, fitSize(tb, 34 * S, FontStyleBold), FontStyleBold, UnitPixel),
+        fD(&ff, fitSize(db, 13 * S, FontStyleRegular), FontStyleRegular, UnitPixel),
+        fH(&ff, 11 * S, FontStyleBold, UnitPixel), fN(&ff, 12.5f * S, FontStyleRegular, UnitPixel);
+    Color base(255, 255, 255, 255);
+    if (cs.clkColor == 1) base = Color(255, A.th.accent.GetR(), A.th.accent.GetG(), A.th.accent.GetB());
+    else if (cs.clkColor == 2) base = Color(255, A.th.labelFg.GetR(), A.th.labelFg.GetG(), A.th.labelFg.GetB());
+    else if (cs.clkColor == 3) base = Color(255, 0, 0, 0);
+    const bool darkText = (base.GetR() * 30 + base.GetG() * 59 + base.GetB() * 11) / 100 < 110;
     auto text = [&](const wchar_t* t, const Font& f, RectF rc, Color c, float alphaMul = 1.0f) {
-        for (int pass = 0; pass < 2; ++pass) {  // ombre puis texte : lisible sur n'importe quel fond d'écran
+        for (int pass = cs.clkShadow ? 0 : 1; pass < 2; ++pass) {  // ombre puis texte : lisible sur n'importe quel fond d'écran
             float o = pass == 0 ? 1.3f * S : 0.0f;
-            SolidBrush br(pass == 0 ? Color((BYTE)(170 * ta * alphaMul), 0, 0, 0) : Color((BYTE)(c.GetA() * ta * alphaMul), c.GetR(), c.GetG(), c.GetB()));
+            Color sc = darkText ? Color((BYTE)(150 * ta * alphaMul), 255, 255, 255) : Color((BYTE)(170 * ta * alphaMul), 0, 0, 0);
+            SolidBrush br(pass == 0 ? sc : Color((BYTE)(c.GetA() * ta * alphaMul), c.GetR(), c.GetG(), c.GetB()));
             g.DrawString(t, -1, &f, RectF(rc.X + o, rc.Y + o, rc.Width, rc.Height), &sf, &br);
         }
     };
-    const Color white(255, 255, 255, 255);
-    text(tb, fT, RectF(x, y, bw, 44 * S), white);
-    text(db, fD, RectF(x, y + 44 * S, bw, 22 * S), white, 0.9f);
+    float cyy = y;
+    if (cs.clkTime) { text(tb, fT, RectF(x, cyy, bw, hT), base); cyy += hT; }
+    if (cs.clkDate) { text(db, fD, RectF(x, cyy, bw, hD), base, 0.9f); cyy += hD; }
+    if (!cs.clkCal) return;
     // mini-calendrier du mois en cours
+    cyy += sp;
     int firstDow = ((st.wDayOfWeek - (st.wDay - 1) % 7) % 7 + 7) % 7;  // 0 = dimanche
     DWORD fdw = 0;  // 0 = lundi ... 6 = dimanche (réglage de Windows)
     GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER, (LPWSTR)&fdw, sizeof(fdw) / sizeof(wchar_t));
     int startCol = ((firstDow - 1 - (int)fdw) % 7 + 7) % 7;  // colonne du 1er du mois
-    float cw = bw / 7.0f, ch = 20 * S, gy = y + 72 * S;
+    float cw = bw / 7.0f, ch = 20 * S, gy = cyy;
     for (int c = 0; c < 7; ++c) {  // initiales des jours (lundi 2024-01-01 + décalage)
         SYSTEMTIME d = {};
         d.wYear = 2024; d.wMonth = 1; d.wDay = (WORD)(1 + ((int)fdw + c) % 7);
         wchar_t nm[16] = {};
         GetDateFormatW(LOCALE_USER_DEFAULT, 0, &d, L"ddd", nm, 16);
         nm[2] = 0;
-        text(nm, fH, RectF(x + c * cw, gy, cw, ch), white, 0.62f);
+        text(nm, fH, RectF(x + c * cw, gy, cw, ch), base, 0.62f);
     }
     int dim = DaysInMonth(st.wYear, st.wMonth);
     for (int day = 1; day <= dim; ++day) {
@@ -999,8 +1035,9 @@ static void DrawClockPanel(Graphics& g, float cx, float cy, float r, float ta, c
             float d = std::min(cw, ch) - 1 * S;
             SolidBrush tb2(Color((BYTE)(215 * ta), A.th.accent.GetR(), A.th.accent.GetG(), A.th.accent.GetB()));
             g.FillEllipse(&tb2, cell.X + (cw - d) * 0.5f, cell.Y + (ch - d) * 0.5f, d, d);
-        }
-        text(n, fN, cell, white, day == st.wDay ? 1.0f : 0.86f);
+            text(n, fN, cell, Color(255, 255, 255, 255), 1.0f);
+        } else
+            text(n, fN, cell, base, 0.86f);
     }
 }
 
@@ -1013,6 +1050,7 @@ static void DrawHandles(Graphics& g, const Theme& th, float op, float vs) {
     GetLocalTime(&st);
     for (int w = 0; w < 2; ++w) {
         if (w == 0 && A.set.lockDock) continue;
+        if (w == 1 && !A.set.clockOn) continue;
         float uc, vc;
         HandleCenter(w, uc, vc);
         vc += vs;
@@ -1261,7 +1299,7 @@ static void Render() {
 // ---------------------------------------------------------------------------------------------
 static void SaveSettings() {
     const Settings& s = A.set;
-    IniPut(kSecMain, L"Version", L"2.4.3");
+    IniPut(kSecMain, L"Version", L"2.4.4");
     IniPut(kSecMain, L"Position", SideName(s.side));
     IniPutInt(kSecMain, L"Offset", s.offset);
     IniPutInt(kSecMain, L"Monitor", s.monitor);
@@ -1280,6 +1318,17 @@ static void SaveSettings() {
     IniPutInt(kSecMain, L"FreeX", s.freeX);
     IniPutInt(kSecMain, L"FreeY", s.freeY);
     IniPutInt(kSecMain, L"LockDock", s.lockDock);
+    IniPutInt(kSecMain, L"ClockOn", s.clockOn);
+    IniPutInt(kSecMain, L"ClockTime", s.clkTime);
+    IniPutInt(kSecMain, L"ClockDate", s.clkDate);
+    IniPutInt(kSecMain, L"ClockCalendar", s.clkCal);
+    IniPutInt(kSecMain, L"ClockSeconds", s.clkSeconds);
+    IniPutInt(kSecMain, L"ClockShadow", s.clkShadow);
+    IniPutInt(kSecMain, L"ClockSize", s.clkSize);
+    IniPutInt(kSecMain, L"ClockOpacity", s.clkOpacity);
+    IniPutInt(kSecMain, L"ClockFormat", s.clkFormat);
+    IniPutInt(kSecMain, L"ClockDateFormat", s.clkDateFmt);
+    IniPutInt(kSecMain, L"ClockColor", s.clkColor);
     IniPut(kSecMain, L"Theme", s.theme);
     IniPut(kSecMain, L"HotKey-Toggle", s.hotkey);
     IniPut(kSecMain, L"FontName", s.fontName);
@@ -1339,6 +1388,17 @@ static void LoadSettings() {
     s.freeX = IniInt(kSecMain, L"FreeX", 0);
     s.freeY = IniInt(kSecMain, L"FreeY", 0);
     s.lockDock = IniInt(kSecMain, L"LockDock", 0) != 0;
+    s.clockOn = IniInt(kSecMain, L"ClockOn", 1) != 0;
+    s.clkTime = IniInt(kSecMain, L"ClockTime", 1) != 0;
+    s.clkDate = IniInt(kSecMain, L"ClockDate", 1) != 0;
+    s.clkCal = IniInt(kSecMain, L"ClockCalendar", 1) != 0;
+    s.clkSeconds = IniInt(kSecMain, L"ClockSeconds", 0) != 0;
+    s.clkShadow = IniInt(kSecMain, L"ClockShadow", 1) != 0;
+    s.clkSize = std::min(std::max(IniInt(kSecMain, L"ClockSize", 100), 30), 100);
+    s.clkOpacity = std::min(std::max(IniInt(kSecMain, L"ClockOpacity", 100), 20), 100);
+    s.clkFormat = std::min(std::max(IniInt(kSecMain, L"ClockFormat", 0), 0), 2);
+    s.clkDateFmt = std::min(std::max(IniInt(kSecMain, L"ClockDateFormat", 0), 0), 2);
+    s.clkColor = std::min(std::max(IniInt(kSecMain, L"ClockColor", 0), 0), 3);
     s.theme = IniGet(kSecMain, L"Theme", L"Dark");
     s.hotkey = IniGet(kSecMain, L"HotKey-Toggle", L"Control+Alt+R");
     s.fontName = IniGet(kSecMain, L"FontName", L"Segoe UI");
@@ -1817,7 +1877,7 @@ static void Tick() {
     A.hotPrev = hot;
     {   // ronds déplacer / horloge
         bool onClock = false;
-        if (hot && A.hide < 0.5f) {
+        if (hot && A.hide < 0.5f && A.set.clockOn) {
             float uc, vc;
             HandleCenter(1, uc, vc);
             onClock = std::hypot(cu - uc, cv - vc) <= G.hd * 0.6f;
@@ -1831,6 +1891,10 @@ static void Tick() {
         if (lt.wMinute != A.lastMin) {
             A.lastMin = lt.wMinute;
             if (A.hndA > 0.01f) A.dirty = true;
+        }
+        if (A.set.clkSeconds && A.clockA > 0.01f && lt.wSecond != A.lastSec) {
+            A.lastSec = lt.wSecond;
+            A.dirty = true;
         }
     }
     {
