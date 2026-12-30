@@ -1,5 +1,13 @@
 # Changelog Win-Dock
 
+## 2.6.0
+- Nouveau style « Onglet » (par défaut) : un petit onglet sombre semi-rond en haut de l'écran, avec des anneaux de couleurs différentes qui tournent. Un clic fait glisser un panneau avec ombre, dont la taille suit le contenu.
+- Le panneau range les éléments en rangées horizontales : dossiers, liens web, programmes. L'onglet se glisse le long du bord haut ; clic en dehors ou Échap pour fermer ; glisser-déposer de fichiers / dossiers pour ajouter.
+- Liens web : « Ajouter un lien web… » (menu et Paramètres > Éléments, adresse prise dans le presse-papiers si possible).
+- La date et l'heure (avec calendrier si activé) apparaissent sous l'onglet à chaque heure pile et à chaque demi-heure (réglages : Heure : affichage).
+- Style modifiable dans Paramètres > Apparence ou par le menu ; le dock classique reste disponible.
+- Boutons de l'onglet Éléments réorganisés (+ Programme, + Dossier, + Lien web).
+
 ## 2.5.0
 - Raccourcis vers des dossiers : « Ajouter un dossier… » (menu du dock et Paramètres > Éléments), sélection multiple, icône de couleur différente par dossier.
 - 47 icônes design dans `Icons` : dossiers (10 couleurs, avec symboles), tuiles, icônes IA et audio / vidéo.

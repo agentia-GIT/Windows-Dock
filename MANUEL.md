@@ -1,6 +1,14 @@
-# Win-Dock — manuel (v2.5.0)
+# Win-Dock — manuel (v2.6.0)
 
 Dock d'applications pour Windows 10 / 11, en C++ natif. Un seul .exe, sans installation.
+
+## Style « Onglet » (v2.6.0, par défaut)
+- Un petit onglet rond en haut de l'écran (anneaux de couleurs qui tournent). Clic : le panneau glisse vers le bas. Clic en dehors ou Échap : il se referme.
+- Trois rangées : Dossiers, Liens web, Programmes. Clic droit sur une tuile ou l'onglet : menu (ajouter, retirer, Paramètres…).
+- Glisser l'onglet horizontalement le déplace le long du bord haut. Déposer un fichier ou dossier dessus l'ajoute.
+- Date et heure : sous l'onglet à chaque :00 et :30 (Paramètres > Heure : affichage).
+- Changer de style : Paramètres > Apparence > Style du dock, ou menu clic droit.
+- Ajouter un lien web : menu clic droit > Ajouter un lien web…, puis modifier l'adresse dans Paramètres > Éléments.
 
 ## Lancer
 - `WinDock_x64.exe` (Windows 64 bits, par défaut) ou `WinDock_x86.exe` (32 bits).
