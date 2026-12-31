@@ -1,40 +1,32 @@
-# Win-Dock — manuel (v2.6.0)
+# Win-Dock — manuel (v2.7.0)
 
-Dock d'applications pour Windows 10 / 11, en C++ natif. Un seul .exe, sans installation.
-
-## Style « Onglet » (v2.6.0, par défaut)
-- Un petit onglet rond en haut de l'écran (anneaux de couleurs qui tournent). Clic : le panneau glisse vers le bas. Clic en dehors ou Échap : il se referme.
-- Trois rangées : Dossiers, Liens web, Programmes. Clic droit sur une tuile ou l'onglet : menu (ajouter, retirer, Paramètres…).
-- Glisser l'onglet horizontalement le déplace le long du bord haut. Déposer un fichier ou dossier dessus l'ajoute.
-- Date et heure : sous l'onglet à chaque :00 et :30 (Paramètres > Heure : affichage).
-- Changer de style : Paramètres > Apparence > Style du dock, ou menu clic droit.
-- Ajouter un lien web : menu clic droit > Ajouter un lien web…, puis modifier l'adresse dans Paramètres > Éléments.
+Lanceur d'applications pour Windows 10 / 11, en C++ natif. Un seul .exe, sans installation. L'ancien dock en barre n'existe plus : Win-Dock est maintenant un onglet en haut de l'écran.
 
 ## Lancer
-- `WinDock_x64.exe` (Windows 64 bits, par défaut) ou `WinDock_x86.exe` (32 bits).
-- Le dock lit `Settings.ini` dans son dossier. Fermer l'ancien RocketDock avant.
+- `WinDock_x64.exe` (Windows 64 bits, par défaut) ou `WinDock_x86.exe` (32 bits). Fermer l'ancien RocketDock avant.
+- Win-Dock lit `Settings.ini` dans son dossier. Au premier lancement de la 2.7.0, il ne garde que les thèmes Dark et Light et supprime les anciennes icônes RocketDock du dossier `Icons` (sauf celles encore utilisées).
 
-## Le dock
-- **Survol** : zoom des icônes, nom de l'icône, ronds aux extrémités.
-- **Rond à 4 flèches** (début du dock) : glisser pour déplacer. Près d'un bord, le dock s'ancre ; ailleurs, il flotte. Alt + glisser fonctionne aussi.
-- **Pastille − | +** au-dessus du rond de déplacement : taille des icônes au repos.
-- **Rond horloge** (fin du dock) : au survol, heure, date et mini-calendrier à côté du dock. Clic droit : réglages Date et heure.
-- **Pastille − | +** sous le rond horloge : taille de la date et de l'heure (30 à 100 % de la barre du dock).
-- **Glisser-déposer** : déposer des programmes, raccourcis ou dossiers sur le dock les ajoute.
+## L'onglet et le panneau
+- Un petit onglet rond sombre en haut de l'écran, avec des anneaux de couleurs qui tournent. Clic : le panneau glisse vers le bas, avec une ombre, à la taille de son contenu.
+- Le panneau est organisé en **groupes (étages)**. Chaque groupe a un titre et ses lanceurs rangés en rangées horizontales. Une **séparation** est un trait vertical entre deux lanceurs.
+- Clic sur un lanceur : il s'ouvre. Clic droit : ouvrir, modifier, retirer, ajouter. Clic en dehors ou Échap : le panneau se referme. La molette fait défiler si le contenu dépasse 80 % de l'écran.
+- Glisser l'onglet le déplace le long du bord haut. Déposer des fichiers, dossiers ou raccourcis dessus les ajoute.
+- Raccourci clavier : ouvrir / fermer le panneau (Paramètres > Comportement).
 
-## Raccourcis vers des dossiers
-- Clic droit sur le dock > **Ajouter un dossier…**, ou Paramètres > Éléments > **Ajouter un dossier…**
-- Plusieurs dossiers peuvent être choisis en une fois ; chacun devient un raccourci qui s'ouvre dans l'Explorateur.
-- Chaque nouveau dossier reçoit une icône `Icons\Dossier <couleur>.png` différente (modifiable dans Éléments > Icône).
+## Groupes, séparations, lanceurs
+- Clic droit (sur un lanceur, un titre de groupe ou le fond) : **Ajouter un programme / un dossier / un lien web / un groupe (étage) / une séparation**. Un lanceur ajouté se place après celui sur lequel vous avez cliqué.
+- Paramètres > **Groupes et lanceurs** : liste complète avec + Groupe, + Séparation, + Programme, + Dossier, + Lien web, Supprimer et ▲ ▼ pour réordonner. Supprimer un groupe garde ses lanceurs (ils passent au groupe précédent). Sélectionner un groupe permet de le renommer.
+- Au premier lancement de la 2.7.0, les lanceurs existants sont répartis en trois groupes : Dossiers, Liens web, Programmes.
 
-## Icônes design (dossier `Icons`)
-47 icônes 256 px : dossiers de 10 couleurs, dossiers avec symbole (Documents, Images, Musique, Jeux, Code, IA, Audio, Audio-Video, Casque, Cinema…) et tuiles (IA, IA Robot, IA Chatbot, Audio, Casque, Video, Audio-Video, Terminal, Navigateur…).
-Dans Éléments > Icône, saisir `Icons\Tuile IA.png` ou utiliser le bouton « … » (il ouvre le dossier Icons).
+## Date et heure
+- Sous l'onglet, à chaque heure pile (:00) et chaque demi-heure (:30), pendant le nombre de secondes choisi.
+- Réglages : heure, date, mini-calendrier, secondes, ombre, taille (30 à 200 %), opacité, format, couleur ; masquage de l'horloge de la barre des tâches Windows (redémarre l'Explorateur).
 
 ## Paramètres (clic droit > Paramètres)
-Thèmes · Apparence · Comportement · Date et heure · Heure : affichage · Éléments · Mise à jour.
-- **Heure : affichage** : survol seulement / maintenu N secondes (1 à 60) / permanent ; apparition automatique à chaque heure pile ; masquage de l'horloge de la barre des tâches Windows (redémarre l'Explorateur).
-- **Mise à jour** : bouton de mise à jour directe ; `Settings.ini` n'est jamais modifié.
+Thèmes (Dark, Light) · Apparence (écran, police, taille des icônes, largeur de la fenêtre en colonnes, taille et position de l'onglet, vitesse du glissement, opacités) · Comportement · Date et heure · Heure : apparition · Groupes et lanceurs · Mise à jour.
+
+## Icônes
+Dossier `Icons` : 47 icônes design (dossiers colorés, dossiers avec symbole, tuiles). Dans Groupes et lanceurs > Icône : `Icons\Tuile IA.png` ou le bouton « … ». Un lien web sans icône reçoit la tuile Navigateur.
 
 ## Fichiers
-`Settings.ini` (configuration et éléments) · `Themes\` (thèmes) · `Icons\` (icônes).
+`Settings.ini` (configuration, groupes et lanceurs) · `Themes\` (Dark, Light) · `Icons\` (icônes).

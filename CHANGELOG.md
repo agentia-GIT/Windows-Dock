@@ -1,5 +1,12 @@
 # Changelog Win-Dock
 
+## 2.7.0
+- L'ancien dock en barre est supprimé : Win-Dock est désormais uniquement l'onglet en haut de l'écran.
+- Groupes (étages) créés par l'utilisateur, avec titre ; séparations verticales entre lanceurs ; ajout depuis le clic droit ou Paramètres > Groupes et lanceurs. Les lanceurs existants sont répartis automatiquement en Dossiers / Liens web / Programmes au premier lancement.
+- Fenêtre à la taille du contenu avec défilement à la molette si elle dépasse 80 % de l'écran.
+- Paramètres refaits pour l'onglet : taille des icônes, largeur de la fenêtre (colonnes), taille et position de l'onglet, vitesse du glissement, opacités, raccourci clavier, fermeture après lancement, date et heure (taille jusqu'à 200 %).
+- Thèmes : seuls Dark et Light sont conservés (les autres sont supprimés au premier lancement). Anciennes icônes RocketDock retirées du dossier `Icons`.
+
 ## 2.6.0
 - Nouveau style « Onglet » (par défaut) : un petit onglet sombre semi-rond en haut de l'écran, avec des anneaux de couleurs différentes qui tournent. Un clic fait glisser un panneau avec ombre, dont la taille suit le contenu.
 - Le panneau range les éléments en rangées horizontales : dossiers, liens web, programmes. L'onglet se glisse le long du bord haut ; clic en dehors ou Échap pour fermer ; glisser-déposer de fichiers / dossiers pour ajouter.
